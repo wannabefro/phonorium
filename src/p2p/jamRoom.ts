@@ -1,5 +1,6 @@
 import * as Y from 'yjs';
 import type { Room, RoomError } from '@trystero-p2p/nostr';
+import { isValidEnvironmentId } from '../data/environments.ts';
 import type {
   AcousticMaterial,
   DioramaPatch,
@@ -9,7 +10,7 @@ import type {
 } from '../types/phonorium.ts';
 
 export type PatchMetaUpdate = Partial<
-  Pick<DioramaPatch, 'title' | 'subtitle' | 'notes' | 'shellColor' | 'activeMaterial'>
+  Pick<DioramaPatch, 'title' | 'subtitle' | 'notes' | 'shellColor' | 'activeMaterial' | 'environment'>
 >;
 
 export interface JamRoomStatus {
@@ -230,6 +231,7 @@ export class JamRoom {
         else if (key === 'notes') update.notes = val;
         else if (key === 'shellColor') update.shellColor = val;
         else if (key === 'activeMaterial') update.activeMaterial = val as AcousticMaterial;
+        else if (key === 'environment' && isValidEnvironmentId(val)) update.environment = val;
       }
       if (Object.keys(update).length > 0) {
         this.options.onMeta?.(update, 'remote');
@@ -255,6 +257,9 @@ export class JamRoom {
       this.yMeta.set('notes', patch.notes);
       this.yMeta.set('shellColor', patch.shellColor);
       this.yMeta.set('activeMaterial', patch.activeMaterial);
+      if (isValidEnvironmentId(patch.environment)) {
+        this.yMeta.set('environment', patch.environment);
+      }
 
       this.yTape.set('wow', patch.tape.wow);
       this.yTape.set('flutter', patch.tape.flutter);
@@ -660,6 +665,7 @@ export class JamRoom {
       if (typeof meta.notes === 'string') this.yMeta.set('notes', meta.notes);
       if (typeof meta.shellColor === 'string') this.yMeta.set('shellColor', meta.shellColor);
       if (typeof meta.activeMaterial === 'string') this.yMeta.set('activeMaterial', meta.activeMaterial);
+      if (isValidEnvironmentId(meta.environment)) this.yMeta.set('environment', meta.environment);
     }, 'local');
   }
 

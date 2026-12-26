@@ -24,7 +24,7 @@
           id="stage-canvas"
           content="drawable"
           tabindex="0"
-          aria-label="Miniature acoustic stage. Click to drop materials, drag brass chimes to bow, right-drag to orbit."
+          aria-label="Miniature acoustic stage. Press and drag through chimes, water, bowl, and marbles to play; right-drag to orbit."
         >
           <form id="cassette-jcard" class="jcard-form" drawable autocomplete="off" novalidate>
             <div class="jcard-spine" aria-hidden="true">
@@ -99,6 +99,10 @@
         <!-- Unobtrusive Corner Telemetry Strip -->
         <aside class="status-strip" aria-label="Live stage status">
           <div class="status-pills">
+            <span id="status-env" class="ph-chip status-chip status-env-chip">
+              <span id="status-env-dot" class="status-env-dot" aria-hidden="true"></span>
+              <span id="status-env-name">Atelier</span>
+            </span>
             <span id="status-backend" class="ph-chip status-chip">Probing…</span>
             <span id="status-fps" class="ph-chip status-chip ph-mono">-- FPS</span>
             <span class="ph-chip status-chip ph-mono">
@@ -106,7 +110,7 @@
               <span id="status-voices">0v</span>
             </span>
           </div>
-          <p class="stage-hint">Click stage to drop · Drag chimes to bow · Right-drag to orbit</p>
+          <p class="stage-hint">Press &amp; drag through chimes, water, bowl &amp; marbles · Right-drag to orbit</p>
         </aside>
 
         <!-- iOS Audio Interruption Recovery Banner -->
@@ -126,6 +130,7 @@
         <div id="hint-rain" popover="hint" class="rail-hint">Toggle ambient rain (R)</div>
         <div id="hint-orbit" popover="hint" class="rail-hint">Toggle orbit camera drag (O)</div>
         <div id="hint-clear" popover="hint" class="rail-hint">Clear dropped tokens (C)</div>
+        <div id="hint-env" popover="hint" class="rail-hint">Switch acoustic world &amp; render fidelity (E)</div>
       </section>
 
       <!-- Floating Tactile Lower Hardware Control Rail -->
@@ -220,6 +225,20 @@
 
           <div class="rail-group">
             <button
+              id="btn-env"
+              type="button"
+              class="rail-btn rail-panel-btn"
+              data-anchor-id="env"
+              commandfor="env-popover"
+              command="toggle-popover"
+              data-hint="hint-env"
+              title="Switch acoustic world &amp; render fidelity (E)"
+            >
+              <span id="env-rail-dot" class="rail-env-dot" aria-hidden="true"></span>
+              <span>World</span>
+            </button>
+
+            <button
               id="btn-tape"
               type="button"
               class="rail-btn rail-panel-btn"
@@ -282,6 +301,40 @@
           </div>
         </nav>
       </div>
+
+      <!-- Popover 0: Acoustic Environments & Render Fidelity -->
+      <section
+        id="env-popover"
+        popover="auto"
+        class="rail-popover rail-popover-wide"
+        data-anchor="env"
+        aria-label="Acoustic environments and render fidelity"
+      >
+        <div class="pop-header">
+          <h2 class="pop-title">Acoustic World</h2>
+          <span id="env-popover-meta" class="ph-chip ph-mono">0.65s RT60</span>
+        </div>
+
+        <div id="env-card-list" class="env-card-list" role="group" aria-label="Choose acoustic environment"></div>
+
+        <hr class="pop-sep" />
+
+        <div class="env-fidelity-block">
+          <div class="pop-subhead">
+            <span>Render Fidelity</span>
+            <span id="quality-desc" class="pop-micro">Transmission + full props</span>
+          </div>
+          <div class="segmented-row" role="group" aria-label="Render fidelity">
+            <button type="button" class="seg-btn" data-quality="cinema" aria-pressed="true">Cinema</button>
+            <button type="button" class="seg-btn" data-quality="balanced" aria-pressed="false">Balanced</button>
+          </div>
+        </div>
+
+        <div class="pop-foot-meta env-pop-foot">
+          <span class="pop-micro">Key E cycles worlds</span>
+          <span id="env-location-note" class="pop-micro ph-mono">Tokyo Loft</span>
+        </div>
+      </section>
 
       <!-- Popover 1: Tape Loop & Cassette Shell Theme -->
       <section

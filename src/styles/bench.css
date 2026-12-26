@@ -169,6 +169,21 @@
   padding: 0.2rem 0.5rem;
 }
 
+.status-env-chip {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.status-env-dot,
+.rail-env-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--env-swatch, #c8a679);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.24);
+}
+
 .audio-led {
   width: 6px;
   height: 6px;
@@ -621,6 +636,135 @@
     inset: auto anchor(right) calc(anchor(top) + 12px) auto;
     translate: 0 0;
   }
+}
+
+@supports (position-anchor: --anchor-env) {
+  #btn-env { anchor-name: --anchor-env; }
+
+  .rail-popover[data-anchor="env"] {
+    position-anchor: --anchor-env;
+    inset: auto auto calc(anchor(top) + 12px) anchor(center);
+    translate: -50% 0;
+  }
+}
+
+/* Acoustic World Selector Cards inside #env-popover */
+.env-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.env-card {
+  --env-swatch: #c8a679;
+  --env-accent: #b8924a;
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  align-items: start;
+  gap: 0.62rem;
+  width: 100%;
+  padding: 0.48rem 0.56rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  background: var(--bg-elevated);
+  text-align: left;
+  color: var(--ink);
+  transition:
+    border-color 130ms var(--ease-tactile),
+    background-color 130ms var(--ease-tactile),
+    transform 90ms var(--ease-tactile);
+}
+
+.env-card:hover {
+  border-color: var(--hairline-strong);
+  background: var(--bg-well);
+}
+
+.env-card:active {
+  transform: translateY(1px);
+}
+
+.env-card[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: color-mix(in srgb, var(--env-swatch) 12%, var(--bg-elevated));
+  box-shadow: inset 2.5px 0 0 var(--env-accent);
+}
+
+.env-card-swatch {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  margin-top: 1px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--env-swatch) 62%, var(--env-accent) 100%);
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  flex-shrink: 0;
+}
+
+.env-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.env-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.env-card-name {
+  font-family: var(--font-serif);
+  font-size: 0.87rem;
+  font-weight: 500;
+  line-height: 1.18;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-card-decay {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.env-card-tagline {
+  font-size: 0.7rem;
+  line-height: 1.3;
+  color: var(--ink-muted);
+}
+
+.env-card-meta {
+  font-family: var(--font-mono);
+  font-size: 0.59rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin-top: 0.08rem;
+}
+
+.env-fidelity-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+}
+
+.env-pop-foot {
+  margin-top: 0.6rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--hairline);
+}
+
+#env-popover {
+  max-height: min(76dvh, 600px);
 }
 
 .pop-header {
@@ -1256,8 +1400,19 @@
 }
 
 /* --------------------------------------------------------------------------
- * Responsive Mobile Layout
+ * Responsive Tablet & Mobile Layout
  * -------------------------------------------------------------------------- */
+@media (max-width: 1060px) {
+  .control-rail {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .rail-divider {
+    display: none;
+  }
+}
+
 @media (max-width: 780px) {
   .cassette-badge {
     top: calc(var(--nav-height) + 8px);

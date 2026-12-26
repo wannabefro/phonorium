@@ -1,4 +1,5 @@
 import { mountNavBar } from '../components/navBar';
+import { getEnvironmentSpec } from '../data/environments';
 import { PRESETS } from '../data/presets';
 import { encodePatchToHash } from '../storage/patchCodec';
 import {
@@ -39,6 +40,7 @@ window.addEventListener('keydown', (e) => {
 const savedGrid = document.getElementById('ar-saved-grid') as HTMLElement;
 const curatedGrid = document.getElementById('ar-curated-grid') as HTMLElement;
 const savedCountEl = document.getElementById('ar-saved-count') as HTMLElement;
+const curatedCountEl = document.getElementById('ar-curated-count');
 const storageBadge = document.getElementById('ar-storage-badge') as HTMLElement;
 const storageDetail = document.getElementById('ar-storage-detail') as HTMLElement;
 const persistBtn = document.getElementById('ar-persist-btn') as HTMLButtonElement;
@@ -163,6 +165,8 @@ function buildCassetteCard(
   spoolR.className = 'ar-spool';
   windowEl.append(spoolL, tapeBand, spoolR);
 
+  const envSpec = getEnvironmentSpec(patch.environment);
+
   const foot = document.createElement('div');
   foot.className = 'ar-shell-foot';
   const speedSpan = document.createElement('span');
@@ -175,11 +179,38 @@ function buildCassetteCard(
 
   const meta = document.createElement('div');
   meta.className = 'ar-card-meta';
+  meta.style.alignItems = 'center';
+
+  const leftMeta = document.createElement('span');
+  leftMeta.style.display = 'inline-flex';
+  leftMeta.style.alignItems = 'center';
+  leftMeta.style.gap = '0.45rem';
+  leftMeta.style.flexWrap = 'wrap';
+
+  const envBadge = document.createElement('span');
+  envBadge.className = 'ph-chip';
+  envBadge.title = `${envSpec.name} · ${envSpec.acousticsLabel}`;
+  envBadge.style.fontSize = '0.6rem';
+  envBadge.style.padding = '0.14rem 0.44rem';
+  const envDot = document.createElement('span');
+  envDot.setAttribute('aria-hidden', 'true');
+  envDot.style.width = '6px';
+  envDot.style.height = '6px';
+  envDot.style.borderRadius = '50%';
+  envDot.style.background = envSpec.swatchHex;
+  envDot.style.boxShadow = 'inset 0 0 0 1px rgba(0, 0, 0, 0.2)';
+  envDot.style.flexShrink = '0';
+  const envLabel = document.createElement('span');
+  envLabel.textContent = envSpec.shortName;
+  envBadge.append(envDot, envLabel);
+
   const dateEl = document.createElement('span');
   dateEl.textContent = kind === 'local' ? formatDateShort(patch.updatedAt) : 'Curated Preset';
+  leftMeta.append(envBadge, dateEl);
+
   const idEl = document.createElement('span');
   idEl.textContent = `ID: ${patch.id}`;
-  meta.append(dateEl, idEl);
+  meta.append(leftMeta, idEl);
 
   const actions = document.createElement('div');
   actions.className = 'ar-card-actions';
@@ -243,6 +274,9 @@ function buildCassetteCard(
 }
 
 function renderCurated(): void {
+  if (curatedCountEl) {
+    curatedCountEl.textContent = `${PRESETS.length} built-in`;
+  }
   curatedGrid.replaceChildren();
   const usedNames = new Set<string>();
   for (let i = 0; i < PRESETS.length; i++) {

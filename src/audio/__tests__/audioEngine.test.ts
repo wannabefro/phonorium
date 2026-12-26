@@ -203,3 +203,86 @@ describe('foleyRecorder & midiInput helpers', () => {
     midi.dispose();
   });
 });
+
+describe('roomAcoustics & environment reverb impulses', () => {
+  it('generates finite, non-zero stereo IRs for all 5 environments with echo-cistern decaying longer than hinoki-atelier', async () => {
+    const { ENVIRONMENTS, getEnvironmentSpec } = await import('../../data/environments.ts');
+    const { generateRoomImpulseSamples } = await import('../roomAcoustics.ts');
+
+    const measureTailRms = (samples: Float32Array, startSec: number, endSec: number, sr: number) => {
+      const start = Math.min(samples.length - 1, Math.floor(startSec * sr));
+      const end = Math.min(samples.length, Math.floor(endSec * sr));
+      if (end <= start) return 0;
+      let sum = 0;
+      for (let i = start; i < end; i += 1) {
+        sum += samples[i] * samples[i];
+      }
+      return Math.sqrt(sum / (end - start));
+    };
+
+    const irByEnv = new Map<string, ReturnType<typeof generateRoomImpulseSamples>>();
+
+    for (const env of ENVIRONMENTS) {
+      const ir = generateRoomImpulseSamples(env, SAMPLE_RATE);
+      irByEnv.set(env.id, ir);
+
+      expect(ir.left.length).toBeGreaterThan(1000);
+      expect(ir.right.length).toBe(ir.left.length);
+      expect(ir.durationSec).toBeGreaterThan(0.4);
+
+      let sumL = 0;
+      let sumR = 0;
+      let diffEnergy = 0;
+      let allFinite = true;
+      for (let i = 0; i < ir.left.length; i += 1) {
+        const l = ir.left[i];
+        const r = ir.right[i];
+        if (!Number.isFinite(l) || !Number.isFinite(r)) {
+          allFinite = false;
+        }
+        sumL += l * l;
+        sumR += r * r;
+        const d = l - r;
+        diffEnergy += d * d;
+      }
+      expect(allFinite, `${env.id} IR samples must be finite`).toBe(true);
+
+      const rmsL = Math.sqrt(sumL / ir.left.length);
+      const rmsR = Math.sqrt(sumR / ir.right.length);
+      expect(rmsL, `${env.id} left IR RMS`).toBeGreaterThan(0.005);
+      expect(rmsR, `${env.id} right IR RMS`).toBeGreaterThan(0.005);
+      expect(diffEnergy, `${env.id} stereo decorrelation`).toBeGreaterThan(0.01);
+    }
+
+    const atelier = irByEnv.get(getEnvironmentSpec('hinoki-atelier').id)!;
+    const cistern = irByEnv.get(getEnvironmentSpec('echo-cistern').id)!;
+    expect(cistern.durationSec).toBeGreaterThan(atelier.durationSec * 2);
+
+    const atelierLateRms = measureTailRms(atelier.left, 0.45, 0.7, SAMPLE_RATE);
+    const cisternLateRms = measureTailRms(cistern.left, 0.45, 1.5, SAMPLE_RATE);
+    expect(cisternLateRms).toBeGreaterThan(atelierLateRms * 3);
+  });
+
+  it('keeps AudioEngine environment switching and brushSurface safe before unlock()', async () => {
+    const { AudioEngine } = await import('../audioEngine.ts');
+    const engine = new AudioEngine();
+    expect(engine.getEnvironment()).toBe('hinoki-atelier');
+    engine.setEnvironment('echo-cistern');
+    expect(engine.getEnvironment()).toBe('echo-cistern');
+
+    const zones = ['table', 'water', 'bowl', 'prism', 'kalimba', 'tape-scrub'] as const;
+    for (const zone of zones) {
+      expect(() =>
+        engine.brushSurface({
+          zone,
+          environment: 'echo-cistern',
+          speed: 0.65,
+          x: 0.4,
+          z: -0.2,
+          pitchHz: 523.25,
+        }),
+      ).not.toThrow();
+    }
+    engine.dispose();
+  });
+});

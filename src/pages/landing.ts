@@ -1,8 +1,18 @@
 import { AudioEngine } from '../audio/audioEngine';
 import { createDioramaStage, type DioramaStageController } from '../bench/dioramaScene';
 import { mountNavBar } from '../components/navBar';
+import {
+  DEFAULT_ENVIRONMENT_ID,
+  getEnvironmentSpec,
+  isValidEnvironmentId,
+} from '../data/environments';
 import { clonePreset, PRESETS } from '../data/presets';
-import type { AcousticMaterial, DioramaPatch, RendererTelemetry } from '../types/phonorium';
+import type {
+  AcousticMaterial,
+  DioramaPatch,
+  EnvironmentId,
+  RendererTelemetry,
+} from '../types/phonorium';
 import { getInitialTheme, initTheme, type ThemeMode } from '../utils/theme';
 import { formatBytes, getUploadedBytes, installUploadAuditor } from '../xray/telemetry';
 import { XrayDrawer } from '../xray/xrayDrawer';
@@ -40,6 +50,8 @@ function renderEditionsGrid(): void {
   grid.replaceChildren();
 
   PRESETS.forEach((preset: DioramaPatch, idx: number) => {
+    const envSpec = getEnvironmentSpec(preset.environment);
+
     const card = document.createElement('a');
     card.href = `/bench/?preset=${encodeURIComponent(preset.id)}`;
     card.className = 'lp-cassette-card';
@@ -77,23 +89,37 @@ function renderEditionsGrid(): void {
     meta.className = 'lp-cassette-meta';
 
     const textCol = document.createElement('div');
+    textCol.className = 'lp-cassette-text';
+
     const sub = document.createElement('div');
     sub.className = 'lp-cassette-sub';
     sub.textContent = preset.subtitle;
+
     const specs = document.createElement('div');
     specs.className = 'lp-cassette-specs';
     specs.textContent = `${preset.tape.speed.toFixed(2)}× tape · ${preset.activeMaterial} · ${preset.tokens.length} tokens${preset.tape.ambientRain ? ' · rain' : ''}`;
-    textCol.append(sub, specs);
+
+    const envRow = document.createElement('div');
+    envRow.className = 'lp-cassette-env-row';
+
+    const envBadge = document.createElement('span');
+    envBadge.className = 'lp-env-badge ph-mono';
+    envBadge.style.setProperty('--env-swatch', envSpec.swatchHex);
+    const envDot = document.createElement('span');
+    envDot.className = 'lp-env-badge-dot';
+    envDot.setAttribute('aria-hidden', 'true');
+    const envName = document.createElement('span');
+    envName.textContent = envSpec.shortName;
+    envBadge.append(envDot, envName);
 
     const openCue = document.createElement('span');
-    openCue.className = 'ph-mono';
-    openCue.style.fontSize = '0.7rem';
-    openCue.style.letterSpacing = '0.08em';
-    openCue.style.textTransform = 'uppercase';
-    openCue.style.color = 'var(--ink-soft)';
+    openCue.className = 'lp-cassette-load ph-mono';
     openCue.textContent = 'Load →';
 
-    meta.append(textCol, openCue);
+    envRow.append(envBadge, openCue);
+    textCol.append(sub, specs);
+
+    meta.append(textCol, envRow);
     card.append(shell, meta);
     grid.appendChild(card);
   });
@@ -103,13 +129,36 @@ renderEditionsGrid();
 
 const heroCanvas = document.getElementById('hero-canvas') as HTMLCanvasElement | null;
 const hintEl = document.getElementById('hero-hint');
+const workbenchCta = document.getElementById('hero-workbench-cta') as HTMLAnchorElement | null;
 const chipButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.lp-mat-chip'));
+const envButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.lp-env-pill'));
+
+const HERO_HINT_BASE = 'Press & drag through chimes, water, bowl & marbles · Right-drag to orbit';
 
 const audio = new AudioEngine();
 const initialPatch = clonePreset(PRESETS[0]);
 let stage: DioramaStageController | null = null;
 let audioUnlocked = false;
 let activeMaterial: AcousticMaterial = initialPatch.activeMaterial;
+let activeEnv: EnvironmentId = initialPatch.environment ?? DEFAULT_ENVIRONMENT_ID;
+
+audio.setEnvironment(activeEnv);
+
+function updateWorkbenchCta(envId: EnvironmentId): void {
+  if (workbenchCta) {
+    workbenchCta.href = `/bench/?env=${encodeURIComponent(envId)}`;
+  }
+}
+
+function setHeroEnvironment(envId: EnvironmentId): void {
+  activeEnv = envId;
+  for (const btn of envButtons) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.env === envId));
+  }
+  updateWorkbenchCta(envId);
+  stage?.setEnvironment(envId);
+  audio.setEnvironment(envId);
+}
 
 async function ensureAudioUnlocked(): Promise<void> {
   if (audioUnlocked) {
@@ -120,8 +169,9 @@ async function ensureAudioUnlocked(): Promise<void> {
   try {
     await audio.unlock();
     audio.setTape(initialPatch.tape);
+    audio.setEnvironment(activeEnv);
     if (hintEl) {
-      hintEl.textContent = 'Audio live · Click stage to drop · Drag chimes to bow';
+      hintEl.textContent = `Audio live · ${HERO_HINT_BASE}`;
     }
   } catch {
     audioUnlocked = false;
@@ -129,6 +179,7 @@ async function ensureAudioUnlocked(): Promise<void> {
 }
 
 audio.onTelemetry((audioTel) => {
+  stage?.setAudioLevel(Math.max(audioTel.rmsLeft, audioTel.rmsRight));
   drawer.updateRuntime({ audio: audioTel });
 });
 
@@ -138,6 +189,15 @@ function setMaterialChip(material: AcousticMaterial): void {
     btn.setAttribute('aria-pressed', String(btn.dataset.material === material));
   }
   stage?.setActiveMaterial(material);
+}
+
+for (const btn of envButtons) {
+  btn.addEventListener('click', () => {
+    const raw = btn.dataset.env;
+    if (!isValidEnvironmentId(raw)) return;
+    setHeroEnvironment(raw);
+    void ensureAudioUnlocked();
+  });
 }
 
 for (const btn of chipButtons) {
@@ -170,6 +230,9 @@ async function initHeroStage(): Promise<void> {
       onBow: (event) => {
         if (audioUnlocked) audio.bow(event);
       },
+      onSurfaceBrush: (ev) => {
+        if (audioUnlocked) audio.brushSurface(ev);
+      },
       onTelemetry: (renderer: RendererTelemetry) => {
         drawer.updateRuntime({ renderer });
         if (uploadStatEl) {
@@ -182,6 +245,8 @@ async function initHeroStage(): Promise<void> {
     });
     stage.setTheme(getInitialTheme());
     stage.setActiveMaterial(activeMaterial);
+    stage.setEnvironment(activeEnv);
+    updateWorkbenchCta(activeEnv);
     drawer.updateRuntime({ renderer: stage.getTelemetry() });
   } catch (err) {
     if (hintEl) {

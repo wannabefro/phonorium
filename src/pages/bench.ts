@@ -1,4 +1,11 @@
 import { mountNavBar } from '../components/navBar';
+import {
+  DEFAULT_ENVIRONMENT_ID,
+  ENVIRONMENT_IDS,
+  ENVIRONMENTS,
+  getEnvironmentSpec,
+  isValidEnvironmentId,
+} from '../data/environments';
 import { CASSETTE_SWATCHES, MATERIAL_CATALOG, clonePreset, getPresetById } from '../data/presets';
 import { initTheme, type ThemeMode } from '../utils/theme';
 import { XrayDrawer } from '../xray/xrayDrawer';
@@ -22,8 +29,7 @@ import {
   savePatch,
 } from '../storage/storageClient';
 import { decodePatchFromHash, encodePatchToHash } from '../storage/patchCodec';
-import { exportReel } from '../export/reelExporter';
-import { JamRoom } from '../p2p/jamRoom';
+import type { JamRoom } from '../p2p/jamRoom';
 import {
   detectSafariOrIOSWebKit,
   draftLinerNotes,
@@ -34,8 +40,10 @@ import type {
   AcousticMaterial,
   DioramaPatch,
   DroppedTokenSpec,
+  EnvironmentId,
   ExportAspect,
   PeerCursor,
+  RenderQuality,
   TapeParams,
 } from '../types/phonorium';
 
@@ -167,15 +175,18 @@ async function resolveInitialPatch(): Promise<{
   patch: DioramaPatch;
   foley?: FoleyCaptureResult;
   autoRoom: string | null;
+  explicitEnv: EnvironmentId | null;
 }> {
   const params = new URLSearchParams(window.location.search);
   const autoRoom = params.get('room');
+  const rawEnv = params.get('env');
+  const explicitEnv = isValidEnvironmentId(rawEnv) ? rawEnv : null;
 
   // 1. #patch=... hash
   if (window.location.hash.includes('patch=')) {
     const decoded = await decodePatchFromHash(window.location.hash);
     if (decoded) {
-      return { patch: decoded, autoRoom };
+      return { patch: decoded, autoRoom, explicitEnv };
     }
   }
 
@@ -195,18 +206,18 @@ async function resolveInitialPatch(): Promise<{
           label: 'Saved Foley',
         };
       }
-      return { patch: loaded, foley, autoRoom };
+      return { patch: loaded, foley, autoRoom, explicitEnv };
     }
   }
 
   // 3. ?preset=...
   const presetParam = params.get('preset');
   if (presetParam) {
-    return { patch: getPresetById(presetParam), autoRoom };
+    return { patch: getPresetById(presetParam), autoRoom, explicitEnv };
   }
 
   // 4. Default rain-on-brass
-  return { patch: getPresetById('rain-on-brass'), autoRoom };
+  return { patch: getPresetById('rain-on-brass'), autoRoom, explicitEnv };
 }
 
 async function bootWorkbench(): Promise<void> {
@@ -240,10 +251,18 @@ async function bootWorkbench(): Promise<void> {
   const badgeTitle = getEl<HTMLElement>('badge-title');
   const badgeSubtitle = getEl<HTMLElement>('badge-subtitle');
 
+  const statusEnvDot = getEl<HTMLElement>('status-env-dot');
+  const statusEnvName = getEl<HTMLElement>('status-env-name');
   const statusBackend = getEl<HTMLElement>('status-backend');
   const statusFps = getEl<HTMLElement>('status-fps');
   const statusAudioLed = getEl<HTMLElement>('status-audio-led');
   const statusVoices = getEl<HTMLElement>('status-voices');
+
+  const envRailDot = getEl<HTMLElement>('env-rail-dot');
+  const envPopoverMeta = getEl<HTMLElement>('env-popover-meta');
+  const envCardList = getEl<HTMLElement>('env-card-list');
+  const qualityDesc = getEl<HTMLElement>('quality-desc');
+  const envLocationNote = getEl<HTMLElement>('env-location-note');
 
   const interruptBanner = getEl<HTMLElement>('audio-interrupt-banner');
   const resumeAudioBtn = getEl<HTMLButtonElement>('resume-audio-btn');
@@ -377,6 +396,12 @@ async function bootWorkbench(): Promise<void> {
   // Resolve initial patch
   const resolved = await resolveInitialPatch();
   const activePatch: DioramaPatch = clonePreset(resolved.patch);
+  let activeEnvironment: EnvironmentId = resolved.explicitEnv
+    ? resolved.explicitEnv
+    : isValidEnvironmentId(activePatch.environment)
+      ? activePatch.environment
+      : DEFAULT_ENVIRONMENT_ID;
+  activePatch.environment = activeEnvironment;
   let currentFoley: FoleyCaptureResult | null = resolved.foley ?? null;
   let lastReelUrl: string | null = null;
   let orbitMode = false;
@@ -391,6 +416,7 @@ async function bootWorkbench(): Promise<void> {
 
   // Audio & MIDI
   const audioEngine = new AudioEngine();
+  audioEngine.setEnvironment(activeEnvironment);
   const midiManager = new MidiInputManager();
   if (!isWebMidiSupported()) {
     midiStatus.textContent = 'Unavailable in browser';
@@ -398,12 +424,17 @@ async function bootWorkbench(): Promise<void> {
     midiStatus.textContent = 'Click stage to scan';
   }
 
+  // Create 3D diorama stage handle early so audio telemetry can feed the 3D VU needle
+  let stage: DioramaStageController | null = null;
+  let htmlInCanvas: HtmlInCanvasController | null = null;
+
   audioEngine.onInterrupted(() => {
     interruptBanner.hidden = false;
   });
 
   audioEngine.onTelemetry((tel) => {
     const level = Math.max(tel.rmsLeft, tel.rmsRight);
+    stage?.setAudioLevel(level);
     statusAudioLed.dataset.active = tel.activeVoices > 0 || level > 0.008 ? 'true' : 'false';
     statusVoices.textContent = `${tel.activeVoices}v`;
     xrayDrawer.updateRuntime({ audio: tel });
@@ -431,6 +462,7 @@ async function bootWorkbench(): Promise<void> {
         try {
           await audioEngine.unlock();
           audioEngine.setTape(activePatch.tape);
+          audioEngine.setEnvironment(activeEnvironment);
           if (currentFoley) {
             audioEngine.loadFoley(currentFoley.pcm, currentFoley.sampleRate);
           }
@@ -461,10 +493,6 @@ async function bootWorkbench(): Promise<void> {
     await audioUnlockPromise;
   }
 
-  // Create 3D diorama stage
-  let stage: DioramaStageController | null = null;
-  let htmlInCanvas: HtmlInCanvasController | null = null;
-
   stage = await createDioramaStage({
     canvas,
     mode: 'bench',
@@ -481,6 +509,9 @@ async function bootWorkbench(): Promise<void> {
       if (audioUnlocked) {
         audioEngine.bow(ev);
       }
+    },
+    onSurfaceBrush: (ev) => {
+      audioEngine.brushSurface(ev);
     },
     onPointerMove: (x, z, active) => {
       jamRoom?.sendCursor(x, z, activePatch.activeMaterial, active);
@@ -500,6 +531,7 @@ async function bootWorkbench(): Promise<void> {
     const mode = (ev as CustomEvent<ThemeMode>).detail;
     stage?.setTheme(mode);
     drawWaveform(foleyWaveform, currentFoley?.peaks ?? []);
+    htmlInCanvas?.markDirty();
   };
   window.addEventListener('phonorium:theme', onThemeChange);
 
@@ -577,6 +609,7 @@ async function bootWorkbench(): Promise<void> {
       btn.setAttribute('aria-pressed', String(btn.dataset.hex === normalized));
     }
     stage?.setShellColor(normalized);
+    htmlInCanvas?.markDirty();
   }
 
   shellColorInput.addEventListener('input', () => {
@@ -592,6 +625,7 @@ async function bootWorkbench(): Promise<void> {
     if (document.activeElement !== jcardTitle) jcardTitle.value = activePatch.title;
     if (document.activeElement !== jcardSubtitle) jcardSubtitle.value = activePatch.subtitle;
     if (document.activeElement !== jcardNotes) jcardNotes.value = activePatch.notes;
+    htmlInCanvas?.markDirty();
   }
 
   jcardForm.addEventListener('submit', (e) => e.preventDefault());
@@ -602,6 +636,7 @@ async function bootWorkbench(): Promise<void> {
     activePatch.updatedAt = Date.now();
     badgeTitle.textContent = activePatch.title || 'Untitled Study';
     badgeSubtitle.textContent = activePatch.subtitle || 'Acoustic sketch';
+    htmlInCanvas?.markDirty();
     jamRoom?.updateMeta({
       title: activePatch.title,
       subtitle: activePatch.subtitle,
@@ -611,6 +646,112 @@ async function bootWorkbench(): Promise<void> {
   jcardTitle.addEventListener('input', handleMetaEdit);
   jcardSubtitle.addEventListener('input', handleMetaEdit);
   jcardNotes.addEventListener('input', handleMetaEdit);
+
+  // Acoustic Environment Cards & Render Fidelity Switch
+  const envCardButtons: HTMLButtonElement[] = [];
+  for (const envSpec of ENVIRONMENTS) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'env-card';
+    card.dataset.env = envSpec.id;
+    card.style.setProperty('--env-swatch', envSpec.swatchHex);
+    card.style.setProperty('--env-accent', envSpec.accentHex);
+    card.setAttribute('aria-pressed', String(envSpec.id === activeEnvironment));
+
+    const swatch = document.createElement('span');
+    swatch.className = 'env-card-swatch';
+    swatch.setAttribute('aria-hidden', 'true');
+
+    const body = document.createElement('span');
+    body.className = 'env-card-body';
+
+    const top = document.createElement('span');
+    top.className = 'env-card-top';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'env-card-name';
+    nameEl.textContent = envSpec.name;
+    const decayEl = document.createElement('span');
+    decayEl.className = 'env-card-decay';
+    decayEl.textContent = `${envSpec.reverbDecaySec.toFixed(2)}s`;
+    top.append(nameEl, decayEl);
+
+    const taglineEl = document.createElement('span');
+    taglineEl.className = 'env-card-tagline';
+    taglineEl.textContent = envSpec.tagline;
+
+    const metaEl = document.createElement('span');
+    metaEl.className = 'env-card-meta';
+    metaEl.textContent = `${envSpec.surfaceLabel} · ${envSpec.acousticsLabel}`;
+
+    body.append(top, taglineEl, metaEl);
+    card.append(swatch, body);
+
+    card.addEventListener('click', () => {
+      void ensureAudioUnlocked();
+      applyEnvironment(envSpec.id, { broadcast: true, announce: true });
+    });
+
+    envCardList.appendChild(card);
+    envCardButtons.push(card);
+  }
+
+  function applyEnvironment(
+    envId: EnvironmentId,
+    opts: { broadcast?: boolean; announce?: boolean } = {},
+  ): void {
+    const spec = getEnvironmentSpec(envId);
+    activeEnvironment = spec.id;
+    activePatch.environment = spec.id;
+    activePatch.updatedAt = Date.now();
+
+    statusEnvName.textContent = spec.shortName;
+    statusEnvDot.style.setProperty('--env-swatch', spec.swatchHex);
+    envRailDot.style.setProperty('--env-swatch', spec.swatchHex);
+    envPopoverMeta.textContent = `${spec.reverbDecaySec.toFixed(2)}s RT60`;
+    envLocationNote.textContent = spec.locationNote;
+
+    for (const btn of envCardButtons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.env === spec.id));
+    }
+
+    stage?.setEnvironment(spec.id);
+    audioEngine.setEnvironment(spec.id);
+
+    if (opts.broadcast) {
+      jamRoom?.updateMeta({ environment: spec.id });
+    }
+    if (opts.announce) {
+      showToast(`World: ${spec.name} (${spec.reverbDecaySec.toFixed(2)}s)`);
+    }
+  }
+
+  function cycleEnvironment(): void {
+    const idx = ENVIRONMENT_IDS.indexOf(activeEnvironment);
+    const next = ENVIRONMENT_IDS[(idx + 1) % ENVIRONMENT_IDS.length];
+    void ensureAudioUnlocked();
+    applyEnvironment(next, { broadcast: true, announce: true });
+  }
+
+  const qualityButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-quality]'));
+  function applyQuality(quality: RenderQuality, announce = false): void {
+    for (const btn of qualityButtons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.quality === quality));
+    }
+    qualityDesc.textContent =
+      quality === 'cinema' ? 'Transmission + full props' : 'Fast translucent fallback';
+    stage?.setQuality(quality);
+    if (announce) {
+      showToast(`Render fidelity: ${quality === 'cinema' ? 'Cinema' : 'Balanced'}`);
+    }
+  }
+
+  for (const btn of qualityButtons) {
+    btn.addEventListener('click', () => {
+      const q = btn.dataset.quality;
+      if (q !== 'cinema' && q !== 'balanced') return;
+      applyQuality(q, true);
+    });
+  }
 
   // Material picker
   function applyMaterial(mat: AcousticMaterial): void {
@@ -936,7 +1077,8 @@ async function bootWorkbench(): Promise<void> {
     clearRemoteAudio();
     jamRoomInput.value = clean;
 
-    jamRoom = new JamRoom({
+    const { JamRoom: JamRoomCtor } = await import('../p2p/jamRoom');
+    jamRoom = new JamRoomCtor({
       roomId: clean,
       initialPatch: activePatch,
       onPeersChange: (peers: PeerCursor[]) => {
@@ -958,6 +1100,9 @@ async function bootWorkbench(): Promise<void> {
         if (meta.notes !== undefined) activePatch.notes = meta.notes;
         if (meta.shellColor !== undefined) applyShellColor(meta.shellColor);
         if (meta.activeMaterial !== undefined) applyMaterial(meta.activeMaterial);
+        if (meta.environment !== undefined && isValidEnvironmentId(meta.environment)) {
+          applyEnvironment(meta.environment, { broadcast: false, announce: false });
+        }
         syncMetaUI();
       },
       onRemoteStream: (stream, peerId) => {
@@ -1053,6 +1198,7 @@ async function bootWorkbench(): Promise<void> {
     await ensureAudioUnlocked();
 
     try {
+      const { exportReel } = await import('../export/reelExporter');
       const result = await exportReel({
         aspect: exportAspect,
         durationSec: exportDuration,
@@ -1166,6 +1312,8 @@ async function bootWorkbench(): Promise<void> {
   // Apply initial state to DOM
   applyShellColor(activePatch.shellColor);
   applyMaterial(activePatch.activeMaterial);
+  applyEnvironment(activeEnvironment, { broadcast: false, announce: false });
+  applyQuality(stage.getQuality(), false);
   syncMetaUI();
   syncTapeUI();
   if (currentFoley) {
@@ -1197,7 +1345,9 @@ async function bootWorkbench(): Promise<void> {
       }
       return;
     }
-    if (key === 'r') {
+    if (key === 'e') {
+      cycleEnvironment();
+    } else if (key === 'r') {
       toggleRain();
     } else if (key === 'c') {
       clearStageTokens();
@@ -1220,24 +1370,26 @@ async function bootWorkbench(): Promise<void> {
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000));
     lastFrameTs = ts;
 
-    htmlInCanvas?.update();
+    if (!document.hidden) {
+      htmlInCanvas?.update();
 
-    const gp = gamepad.poll(dt);
-    if (gp.connected) {
-      stage?.setTilt(gp.tiltX, gp.tiltZ);
-      if (gp.orbitDeltaX !== 0 || gp.orbitDeltaY !== 0) {
-        stage?.orbitBy(gp.orbitDeltaX, gp.orbitDeltaY);
-      }
-      if (gp.dropPressed) {
-        void ensureAudioUnlocked();
-        stage?.triggerDropAt(0, 0, activePatch.activeMaterial);
-      }
-      if (gp.bowPressed) {
-        void ensureAudioUnlocked();
-        stage?.bowChimesBurst();
-      }
-      if (gp.togglePlayPressed) {
-        togglePlay();
+      const gp = gamepad.poll(dt);
+      if (gp.connected) {
+        stage?.setTilt(gp.tiltX, gp.tiltZ);
+        if (gp.orbitDeltaX !== 0 || gp.orbitDeltaY !== 0) {
+          stage?.orbitBy(gp.orbitDeltaX, gp.orbitDeltaY);
+        }
+        if (gp.dropPressed) {
+          void ensureAudioUnlocked();
+          stage?.triggerDropAt(0, 0, activePatch.activeMaterial);
+        }
+        if (gp.bowPressed) {
+          void ensureAudioUnlocked();
+          stage?.bowChimesBurst();
+        }
+        if (gp.togglePlayPressed) {
+          togglePlay();
+        }
       }
     }
 

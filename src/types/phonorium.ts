@@ -58,6 +58,51 @@ export interface DroppedTokenSpec {
   createdAt: number;
 }
 
+export type EnvironmentId =
+  | 'hinoki-atelier'
+  | 'kyoto-garden'
+  | 'echo-cistern'
+  | 'clockmaker-conservatory'
+  | 'tidal-cove';
+
+export type RenderQuality = 'cinema' | 'balanced';
+
+export type BrushZone = 'table' | 'water' | 'bowl' | 'prism' | 'kalimba' | 'tape-scrub';
+
+export interface SurfaceBrushEvent {
+  zone: BrushZone;
+  environment: EnvironmentId;
+  speed: number;
+  x: number;
+  z: number;
+  pitchHz?: number;
+}
+
+export interface EnvironmentSpec {
+  id: EnvironmentId;
+  name: string;
+  shortName: string;
+  tagline: string;
+  locationNote: string;
+  surfaceLabel: string;
+  acousticsLabel: string;
+  reverbDecaySec: number;
+  reverbWet: number;
+  roomLowpassHz: number;
+  ambientBed:
+    | 'atelier-air'
+    | 'rain-courtyard'
+    | 'cistern-drone'
+    | 'clockwork-room'
+    | 'tidal-wash';
+  scaleHz: readonly [number, number, number, number, number];
+  restitutionScale: number;
+  rollingFriction: number;
+  swatchHex: string;
+  accentHex: string;
+  defaultRain: boolean;
+}
+
 export interface DioramaPatch {
   version: 1;
   id: string;
@@ -66,6 +111,7 @@ export interface DioramaPatch {
   notes: string;
   shellColor: string;
   activeMaterial: AcousticMaterial;
+  environment?: EnvironmentId;
   tape: TapeParams;
   tokens: DroppedTokenSpec[];
   updatedAt: number;
@@ -111,6 +157,8 @@ export interface RendererTelemetry {
   drawCalls: number;
   rippleCount: number;
   htmlInCanvasMode: 'gpu-texture' | 'canvas-2d' | 'popover-fallback';
+  environment?: EnvironmentId;
+  quality?: RenderQuality;
 }
 
 export interface AudioTelemetry {

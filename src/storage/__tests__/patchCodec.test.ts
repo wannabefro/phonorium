@@ -92,4 +92,27 @@ describe('patchCodec', () => {
       globalThis.CompressionStream = original;
     }
   });
+
+  it('preserves valid environment IDs and handles omitted or unknown values safely', async () => {
+    const cisternPatch: DioramaPatch = {
+      ...PRESETS[0],
+      id: 'env-roundtrip',
+      environment: 'echo-cistern',
+    };
+    const encoded = await encodePatchToHash(cisternPatch);
+    const decoded = await decodePatchFromHash(encoded);
+    expect(decoded?.environment).toBe('echo-cistern');
+
+    const { environment: _omitted, ...legacyPatch } = cisternPatch;
+    const legacyEncoded = await encodePatchToHash(legacyPatch);
+    const legacyDecoded = await decodePatchFromHash(legacyEncoded);
+    expect(legacyDecoded).not.toBeNull();
+    expect(legacyDecoded?.environment).toBeUndefined();
+
+    const invalidEnv = { ...legacyPatch, environment: 'nonexistent-hall' } as unknown as DioramaPatch;
+    const invalidEncoded = await encodePatchToHash(invalidEnv);
+    const invalidDecoded = await decodePatchFromHash(invalidEncoded);
+    expect(invalidDecoded).not.toBeNull();
+    expect(invalidDecoded?.environment).toBeUndefined();
+  });
 });

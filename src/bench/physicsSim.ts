@@ -3,8 +3,21 @@ import type {
   BowEvent,
   CollisionEvent,
   DroppedTokenSpec,
+  EnvironmentId,
+  SurfaceBrushEvent,
   TapeParams,
 } from '../types/phonorium';
+import { DEFAULT_ENVIRONMENT_ID, getEnvironmentSpec } from '../data/environments';
+
+export type HandHitTarget =
+  | 'chime'
+  | 'bowl'
+  | 'prism'
+  | 'cedar'
+  | 'water'
+  | 'token'
+  | 'deck'
+  | 'table';
 
 export const TABLE_HALF_W = 4.2;
 export const TABLE_HALF_D = 2.65;
@@ -34,6 +47,8 @@ export const CEDAR_BOX = {
   hd: 0.64,
   height: 0.24,
 } as const;
+
+export const KALIMBA_TINE_OFFSETS = [-0.56, -0.28, 0, 0.28, 0.56] as const;
 
 export const GLASS_PRISM = {
   cx: -0.62,
@@ -101,9 +116,11 @@ export interface StepOutput {
   ripples: RippleImpulse[];
   collisions: CollisionEvent[];
   bowEvents: BowEvent[];
+  brushEvents: SurfaceBrushEvent[];
   bowlGlow: number;
   prismGlow: number;
   cedarGlow: number;
+  kalimbaGlows: readonly [number, number, number, number, number];
 }
 
 export interface MaterialPhysicsSpec {
@@ -221,11 +238,49 @@ export function isInsideGlassPrism(x: number, z: number, pad = 0): boolean {
   return dx * dx + dz * dz <= r * r;
 }
 
-export function pitchFromPosition(x: number, z: number, material: AcousticMaterial): number {
+function distToSegmentSq(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): { distSq: number; t: number; cx: number; cz: number } {
+  const abx = bx - ax;
+  const abz = bz - az;
+  const lenSq = abx * abx + abz * abz;
+  const t = lenSq > 1e-10 ? clamp(((px - ax) * abx + (pz - az) * abz) / lenSq, 0, 1) : 0;
+  const cx = ax + abx * t;
+  const cz = az + abz * t;
+  const dx = px - cx;
+  const dz = pz - cz;
+  return { distSq: dx * dx + dz * dz, t, cx, cz };
+}
+
+export function pitchFromPosition(
+  x: number,
+  z: number,
+  material: AcousticMaterial,
+  scaleHz?: readonly [number, number, number, number, number],
+): number {
   const norm = clamp((x + TABLE_HALF_W) / (TABLE_HALF_W * 2), 0, 0.9999);
-  const idx = Math.floor(norm * PENTATONIC.length);
+  const scale = scaleHz
+    ? [
+        scaleHz[0] * 0.5,
+        scaleHz[1] * 0.5,
+        scaleHz[2] * 0.5,
+        scaleHz[3] * 0.5,
+        scaleHz[4] * 0.5,
+        scaleHz[0],
+        scaleHz[1],
+        scaleHz[2],
+        scaleHz[3],
+        scaleHz[4],
+      ]
+    : PENTATONIC;
+  const idx = Math.floor(norm * scale.length);
   const zFactor = z < -0.6 ? 1.12246 : 1.0;
-  const base = PENTATONIC[idx] ?? MATERIAL_PHYSICS[material].basePitchHz;
+  const base = scale[idx] ?? MATERIAL_PHYSICS[material].basePitchHz;
   if (material === 'wood') return base * 0.66;
   if (material === 'raindrop') return base * 1.5;
   if (material === 'glass') return base * 1.25 * (zFactor > 1 ? 1.0 : 1.0);
@@ -238,6 +293,13 @@ export class TabletopPhysics {
   private ripples: RippleImpulse[] = [];
   private pendingCollisions: CollisionEvent[] = [];
   private pendingBowEvents: BowEvent[] = [];
+  private pendingBrushEvents: SurfaceBrushEvent[] = [];
+  private environmentId: EnvironmentId = DEFAULT_ENVIRONMENT_ID;
+  private scaleHz: [number, number, number, number, number] = [
+    ...getEnvironmentSpec(DEFAULT_ENVIRONMENT_ID).scaleHz,
+  ] as [number, number, number, number, number];
+  private restitutionScale = 1.0;
+  private rollingFriction = 1.0;
   private tiltX = 0;
   private tiltZ = 0;
   private ambientRain = true;
@@ -248,6 +310,17 @@ export class TabletopPhysics {
   private bowlGlow = 0;
   private prismGlow = 0;
   private cedarGlow = 0;
+  private kalimbaGlows: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+  private kalimbaLastTrigger: [number, number, number, number, number] = [-10, -10, -10, -10, -10];
+  private lastTableBrushTime = -10;
+  private lastWaterRippleX = 999;
+  private lastWaterRippleZ = 999;
+  private lastWaterRippleTime = -10;
+  private lastWaterBrushTime = -10;
+  private lastBowlBrushTime = -10;
+  private lastPrismBrushTime = -10;
+  private lastDeckBrushTime = -10;
+  private fingerTokenCooldown = new Map<string, number>();
   private rng: () => number;
 
   constructor(seed = 0x50484f4e) {
@@ -256,7 +329,7 @@ export class TabletopPhysics {
       index,
       x,
       z: CHIME_Z,
-      pitchHz: CHIME_PITCHES[index],
+      pitchHz: this.scaleHz[index] ?? CHIME_PITCHES[index],
       angle: 0,
       angularVelocity: 0,
       glow: 0,
@@ -266,6 +339,21 @@ export class TabletopPhysics {
 
   getTime(): number {
     return this.simTime;
+  }
+
+  getEnvironment(): EnvironmentId {
+    return this.environmentId;
+  }
+
+  setEnvironment(envId: EnvironmentId): void {
+    const spec = getEnvironmentSpec(envId);
+    this.environmentId = spec.id;
+    this.scaleHz = [...spec.scaleHz] as [number, number, number, number, number];
+    this.restitutionScale = spec.restitutionScale;
+    this.rollingFriction = spec.rollingFriction;
+    for (const chime of this.chimes) {
+      chime.pitchHz = this.scaleHz[chime.index] ?? CHIME_PITCHES[chime.index];
+    }
   }
 
   getTokens(): readonly TokenBody[] {
@@ -296,6 +384,7 @@ export class TabletopPhysics {
 
   clearTokens(): void {
     this.tokens = [];
+    this.fingerTokenCooldown.clear();
   }
 
   addRipple(x: number, z: number, strength = 0.85): void {
@@ -359,7 +448,7 @@ export class TabletopPhysics {
       mass: props.mass,
       restitution: props.restitution,
       friction: props.friction,
-      pitchHz: spec.pitchHz ?? pitchFromPosition(x, z, spec.material),
+      pitchHz: spec.pitchHz ?? pitchFromPosition(x, z, spec.material, this.scaleHz),
       foleyId: spec.foleyId,
       peerId: spec.peerId,
       rotX: this.rng() * Math.PI * 2,
@@ -374,9 +463,467 @@ export class TabletopPhysics {
     if (this.tokens.length > MAX_TOKENS) {
       // Drop oldest raindrop first, otherwise oldest token
       const rainIdx = this.tokens.findIndex((t) => t.material === 'raindrop');
-      this.tokens.splice(rainIdx >= 0 ? rainIdx : 0, 1);
+      const removed = this.tokens.splice(rainIdx >= 0 ? rainIdx : 0, 1);
+      if (removed[0]) this.fingerTokenCooldown.delete(removed[0].id);
     }
     return body;
+  }
+
+  private closestChimeIndex(x: number): number {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (const chime of this.chimes) {
+      const d = Math.abs(x - chime.x);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = chime.index;
+      }
+    }
+    return bestIdx;
+  }
+
+  private closestKalimbaTineIndex(x: number): number {
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < KALIMBA_TINE_OFFSETS.length; i++) {
+      const tx = CEDAR_BOX.cx + KALIMBA_TINE_OFFSETS[i];
+      const d = Math.abs(x - tx);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
+  handTouchAt(
+    x: number,
+    z: number,
+    activeMaterial: AcousticMaterial,
+    hitTarget?: HandHitTarget,
+    targetIndex?: number,
+    tokenId?: string,
+  ): void {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+
+    let resolved: HandHitTarget = hitTarget ?? 'table';
+    let resolvedIndex = targetIndex;
+
+    if (!hitTarget) {
+      if (Math.abs(z - CHIME_Z) < 0.55) {
+        const idx = this.closestChimeIndex(x);
+        if (Math.abs(x - this.chimes[idx].x) < 0.55) {
+          resolved = 'chime';
+          resolvedIndex = idx;
+        }
+      }
+      if (resolved === 'table') {
+        if (isInsideCassetteDeck(x, z)) resolved = 'deck';
+        else if (isInsidePorcelainBowl(x, z)) resolved = 'bowl';
+        else if (isInsideGlassPrism(x, z)) resolved = 'prism';
+        else if (isInsideCedarBox(x, z)) resolved = 'cedar';
+        else if (isInsideWaterBasin(x, z)) resolved = 'water';
+      }
+    }
+
+    switch (resolved) {
+      case 'chime': {
+        const idx = clamp(
+          resolvedIndex !== undefined ? Math.round(resolvedIndex) : this.closestChimeIndex(x),
+          0,
+          this.chimes.length - 1,
+        );
+        const chime = this.chimes[idx];
+        chime.angularVelocity = clamp(chime.angularVelocity + 3.8, -5.5, 5.5);
+        chime.glow = 1.0;
+        chime.lastTriggerTime = this.simTime;
+        this.pendingCollisions.push({
+          material: 'brass',
+          pitchHz: chime.pitchHz,
+          velocity: 0.84,
+          x: chime.x,
+          y: 1.0,
+          z: chime.z,
+        });
+        return;
+      }
+
+      case 'bowl': {
+        this.bowlGlow = 1.0;
+        this.lastBowlBrushTime = this.simTime;
+        this.pendingCollisions.push({
+          material: 'porcelain',
+          pitchHz: this.scaleHz[2],
+          velocity: 0.78,
+          x: PORCELAIN_BOWL.cx,
+          y: 0.28,
+          z: PORCELAIN_BOWL.cz,
+        });
+        return;
+      }
+
+      case 'prism': {
+        this.prismGlow = 1.0;
+        this.lastPrismBrushTime = this.simTime;
+        this.pendingCollisions.push({
+          material: 'glass',
+          pitchHz: this.scaleHz[4] * 2,
+          velocity: 0.76,
+          x: GLASS_PRISM.cx,
+          y: 0.42,
+          z: GLASS_PRISM.cz,
+        });
+        return;
+      }
+
+      case 'cedar': {
+        const idx = this.closestKalimbaTineIndex(x);
+        const tineX = CEDAR_BOX.cx + KALIMBA_TINE_OFFSETS[idx];
+        this.cedarGlow = 1.0;
+        this.kalimbaGlows[idx] = 1.0;
+        this.kalimbaLastTrigger[idx] = this.simTime;
+        this.pendingCollisions.push({
+          material: 'wood',
+          pitchHz: this.scaleHz[idx],
+          velocity: 0.82,
+          x: tineX,
+          y: CEDAR_BOX.height + 0.04,
+          z: clamp(z, CEDAR_BOX.cz - CEDAR_BOX.hd, CEDAR_BOX.cz + CEDAR_BOX.hd),
+        });
+        return;
+      }
+
+      case 'water': {
+        this.addRipple(x, z, 1.05);
+        this.lastWaterRippleX = x;
+        this.lastWaterRippleZ = z;
+        this.lastWaterRippleTime = this.simTime;
+        this.pendingCollisions.push({
+          material: 'raindrop',
+          pitchHz: pitchFromPosition(x, z, 'raindrop', this.scaleHz),
+          velocity: 0.72,
+          x,
+          y: WATER_BASIN.surfaceY,
+          z,
+        });
+        if (activeMaterial === 'raindrop') {
+          this.spawnToken({
+            material: 'raindrop',
+            x,
+            z,
+            initialHeight: 0.72,
+          });
+        }
+        return;
+      }
+
+      case 'token': {
+        let tok = tokenId ? this.tokens.find((t) => t.alive && t.id === tokenId) : undefined;
+        if (!tok) {
+          let bestDistSq = 0.55 * 0.55;
+          for (const candidate of this.tokens) {
+            if (!candidate.alive) continue;
+            const dx = candidate.x - x;
+            const dz = candidate.z - z;
+            const dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              tok = candidate;
+            }
+          }
+        }
+        if (tok) {
+          let dx = tok.x - x;
+          let dz = tok.z - z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.02) {
+            dx = 0.65;
+            dz = -0.76;
+          } else {
+            dx /= dist;
+            dz /= dist;
+          }
+          const kick = 3.2 / Math.sqrt(Math.max(0.25, tok.mass));
+          tok.vx += dx * kick;
+          tok.vz += dz * kick;
+          tok.vy = Math.max(tok.vy, 1.65);
+          tok.lastImpactTime = this.simTime;
+          this.fingerTokenCooldown.set(tok.id, this.simTime);
+          this.pendingCollisions.push({
+            material: tok.material,
+            pitchHz: tok.pitchHz,
+            velocity: 0.74,
+            x: tok.x,
+            y: tok.y,
+            z: tok.z,
+            foleyId: tok.foleyId,
+          });
+        }
+        return;
+      }
+
+      case 'deck': {
+        this.lastDeckBrushTime = this.simTime;
+        this.pendingBrushEvents.push({
+          zone: 'tape-scrub',
+          environment: this.environmentId,
+          speed: 0.65,
+          x,
+          z,
+        });
+        return;
+      }
+
+      case 'table': {
+        const tok = this.spawnToken({
+          material: activeMaterial,
+          x,
+          z,
+          initialHeight: activeMaterial === 'raindrop' ? 0.55 : 0.14,
+        });
+        tok.lastImpactTime = this.simTime;
+        this.pendingCollisions.push({
+          material: tok.material,
+          pitchHz: tok.pitchHz,
+          velocity: 0.68,
+          x: tok.x,
+          y: tok.y,
+          z: tok.z,
+          foleyId: tok.foleyId,
+        });
+        return;
+      }
+    }
+  }
+
+  handDragSegment(prevX: number, prevZ: number, nextX: number, nextZ: number, dt: number): void {
+    if (
+      !Number.isFinite(prevX) ||
+      !Number.isFinite(prevZ) ||
+      !Number.isFinite(nextX) ||
+      !Number.isFinite(nextZ)
+    ) {
+      return;
+    }
+
+    const dx = nextX - prevX;
+    const dz = nextZ - prevZ;
+    const segLen = Math.hypot(dx, dz);
+    const safeDt = clamp(Number.isFinite(dt) && dt > 0 ? dt : 1 / 60, 0.004, 0.1);
+    const handVx = clamp(dx / safeDt, -7.5, 7.5);
+    const handVz = clamp(dz / safeDt, -7.5, 7.5);
+    const rawSpeed = segLen / safeDt;
+    const normSpeed = clamp(rawSpeed / 5.5, 0.08, 1.0);
+
+    // 1. Swept Chime Strumming (exact 2D segment-to-circle distance against all 5 chimes)
+    const chimeRadius = 0.42;
+    const chimeRadiusSq = chimeRadius * chimeRadius;
+    const swingDir = Math.abs(dz) > Math.abs(dx) * 0.35 ? (dz >= 0 ? 1 : -1) : dx >= 0 ? 1 : -1;
+
+    for (const chime of this.chimes) {
+      const { distSq } = distToSegmentSq(chime.x, chime.z, prevX, prevZ, nextX, nextZ);
+      if (distSq <= chimeRadiusSq) {
+        const prevDistSq = (chime.x - prevX) ** 2 + (chime.z - prevZ) ** 2;
+        const freshCrossing = prevDistSq > chimeRadiusSq;
+        const proximity = clamp(1 - Math.sqrt(distSq) / (chimeRadius * 1.15), 0.25, 1.0);
+
+        chime.angularVelocity = clamp(
+          chime.angularVelocity + swingDir * normSpeed * proximity * 3.9,
+          -5.5,
+          5.5,
+        );
+        chime.glow = Math.max(chime.glow, 0.55 + 0.45 * normSpeed * proximity);
+
+        if (freshCrossing || this.simTime - chime.lastTriggerTime >= 0.095) {
+          chime.lastTriggerTime = this.simTime;
+          if (freshCrossing) {
+            this.pendingCollisions.push({
+              material: 'brass',
+              pitchHz: chime.pitchHz,
+              velocity: clamp(0.45 + normSpeed * 0.45, 0.35, 0.96),
+              x: chime.x,
+              y: 1.0,
+              z: chime.z,
+            });
+          }
+          this.pendingBowEvents.push({
+            energy: clamp(0.28 + normSpeed * 0.65 * proximity, 0.18, 1.0),
+            pitchHz: chime.pitchHz,
+            x: chime.x,
+            z: chime.z,
+          });
+        }
+      }
+    }
+
+    // 2. Physical Fingertip Marble Pushing (radius = 0.36)
+    const fingerRadius = 0.36;
+    for (const t of this.tokens) {
+      if (!t.alive || t.y > 1.1) continue;
+      const { distSq, cx, cz } = distToSegmentSq(t.x, t.z, prevX, prevZ, nextX, nextZ);
+      const minDist = fingerRadius + t.radius;
+      if (distSq < minDist * minDist) {
+        let nx = t.x - cx;
+        let nz = t.z - cz;
+        const dist = Math.sqrt(distSq);
+        if (dist > 1e-4) {
+          nx /= dist;
+          nz /= dist;
+        } else if (segLen > 1e-4) {
+          nx = dx / segLen;
+          nz = dz / segLen;
+        } else {
+          nx = 1;
+          nz = 0;
+        }
+
+        // Push token cleanly out of fingertip collider path
+        t.x = clamp(cx + nx * minDist, -TABLE_HALF_W + t.radius, TABLE_HALF_W - t.radius);
+        t.z = clamp(cz + nz * minDist, -TABLE_HALF_D + t.radius, TABLE_HALF_D - t.radius);
+
+        // Velocity transfer scaled gently by token mass
+        const massScale = 1 / Math.sqrt(Math.max(0.3, t.mass));
+        const pushSpeed = clamp(1.35 + rawSpeed * 0.62, 1.2, 6.2) * massScale;
+        t.vx = clamp(t.vx * 0.35 + handVx * 0.45 * massScale + nx * pushSpeed * 0.55, -8, 8);
+        t.vz = clamp(t.vz * 0.35 + handVz * 0.45 * massScale + nz * pushSpeed * 0.55, -8, 8);
+
+        const lastTouch = this.fingerTokenCooldown.get(t.id) ?? -10;
+        if (segLen > 0.004 && this.simTime - lastTouch >= 0.09) {
+          this.fingerTokenCooldown.set(t.id, this.simTime);
+          this.pendingCollisions.push({
+            material: t.material,
+            pitchHz: t.pitchHz,
+            velocity: clamp(0.28 + normSpeed * 0.55, 0.25, 0.9),
+            x: t.x,
+            y: t.y,
+            z: t.z,
+            foleyId: t.foleyId,
+          });
+        }
+      }
+    }
+
+    // 3. Kalimba Tine Strum across CEDAR_BOX
+    const tineZMin = CEDAR_BOX.cz - CEDAR_BOX.hd - 0.14;
+    const tineZMax = CEDAR_BOX.cz + CEDAR_BOX.hd + 0.14;
+    if (segLen > 1e-4) {
+      for (let i = 0; i < KALIMBA_TINE_OFFSETS.length; i++) {
+        const tineX = CEDAR_BOX.cx + KALIMBA_TINE_OFFSETS[i];
+        const sidePrev = prevX - tineX;
+        const sideNext = nextX - tineX;
+        const crossedX =
+          (sidePrev < 0 && sideNext >= 0) ||
+          (sidePrev > 0 && sideNext <= 0) ||
+          (sidePrev === 0 && sideNext !== 0);
+        if (!crossedX) continue;
+
+        const frac = Math.abs(dx) > 1e-6 ? clamp((tineX - prevX) / dx, 0, 1) : 0;
+        const crossZ = prevZ + dz * frac;
+        if (crossZ >= tineZMin && crossZ <= tineZMax) {
+          if (this.simTime - this.kalimbaLastTrigger[i] >= 0.055 || crossedX) {
+            this.cedarGlow = 1.0;
+            this.kalimbaGlows[i] = 1.0;
+            this.kalimbaLastTrigger[i] = this.simTime;
+            const cz = clamp(crossZ, CEDAR_BOX.cz - CEDAR_BOX.hd, CEDAR_BOX.cz + CEDAR_BOX.hd);
+            this.pendingCollisions.push({
+              material: 'wood',
+              pitchHz: this.scaleHz[i],
+              velocity: clamp(0.45 + normSpeed * 0.45, 0.4, 0.95),
+              x: tineX,
+              y: CEDAR_BOX.height + 0.04,
+              z: cz,
+            });
+            this.pendingBrushEvents.push({
+              zone: 'kalimba',
+              environment: this.environmentId,
+              speed: normSpeed,
+              x: tineX,
+              z: cz,
+              pitchHz: this.scaleHz[i],
+            });
+          }
+        }
+      }
+    }
+
+    // 4. Water Basin Finger Wake
+    const inWater = isInsideWaterBasin(nextX, nextZ);
+    const inBowl = isInsidePorcelainBowl(nextX, nextZ, 0.14);
+    const inPrism = isInsideGlassPrism(nextX, nextZ, 0.18);
+    const inCedar = isInsideCedarBox(nextX, nextZ, 0.06);
+    const inDeck = isInsideCassetteDeck(nextX, nextZ, 0.08);
+
+    if (inWater) {
+      const distFromLast = Math.hypot(nextX - this.lastWaterRippleX, nextZ - this.lastWaterRippleZ);
+      if (distFromLast >= 0.22 || this.simTime - this.lastWaterRippleTime >= 0.055) {
+        this.addRipple(nextX, nextZ, clamp(0.45 + normSpeed * 0.65, 0.4, 1.15));
+        this.lastWaterRippleX = nextX;
+        this.lastWaterRippleZ = nextZ;
+        this.lastWaterRippleTime = this.simTime;
+      }
+      if (segLen > 0.004 && this.simTime - this.lastWaterBrushTime >= 0.055) {
+        this.lastWaterBrushTime = this.simTime;
+        this.pendingBrushEvents.push({
+          zone: 'water',
+          environment: this.environmentId,
+          speed: normSpeed,
+          x: nextX,
+          z: nextZ,
+          pitchHz: pitchFromPosition(nextX, nextZ, 'raindrop', this.scaleHz),
+        });
+      }
+    } else if (inBowl) {
+      // 5. Singing Bowl Rim Rub
+      this.bowlGlow = Math.max(this.bowlGlow, clamp(0.55 + normSpeed * 0.45, 0.55, 1.0));
+      if (segLen > 0.004 && this.simTime - this.lastBowlBrushTime >= 0.065) {
+        this.lastBowlBrushTime = this.simTime;
+        this.pendingBrushEvents.push({
+          zone: 'bowl',
+          environment: this.environmentId,
+          speed: normSpeed,
+          x: nextX,
+          z: nextZ,
+          pitchHz: this.scaleHz[2],
+        });
+      }
+    } else if (inPrism) {
+      // 6. Prism Shimmer Rub
+      this.prismGlow = Math.max(this.prismGlow, clamp(0.55 + normSpeed * 0.45, 0.55, 1.0));
+      if (segLen > 0.004 && this.simTime - this.lastPrismBrushTime >= 0.065) {
+        this.lastPrismBrushTime = this.simTime;
+        this.pendingBrushEvents.push({
+          zone: 'prism',
+          environment: this.environmentId,
+          speed: normSpeed,
+          x: nextX,
+          z: nextZ,
+          pitchHz: this.scaleHz[4] * 2,
+        });
+      }
+    } else if (inDeck) {
+      if (segLen > 0.004 && this.simTime - this.lastDeckBrushTime >= 0.07) {
+        this.lastDeckBrushTime = this.simTime;
+        this.pendingBrushEvents.push({
+          zone: 'tape-scrub',
+          environment: this.environmentId,
+          speed: normSpeed,
+          x: nextX,
+          z: nextZ,
+        });
+      }
+    } else if (!inCedar && segLen > 0.008) {
+      // 7. Open Tabletop Grain Brush
+      if (this.simTime - this.lastTableBrushTime >= 0.06) {
+        this.lastTableBrushTime = this.simTime;
+        this.pendingBrushEvents.push({
+          zone: 'table',
+          environment: this.environmentId,
+          speed: normSpeed,
+          x: nextX,
+          z: nextZ,
+        });
+      }
+    }
   }
 
   bowAt(x: number, z: number, speed = 1.0): BowEvent[] {
@@ -445,7 +992,7 @@ export class TabletopPhysics {
       this.bowlGlow = 1.0;
       const ev: CollisionEvent = {
         material: 'porcelain',
-        pitchHz: 523.25,
+        pitchHz: this.scaleHz[2],
         velocity: 0.74,
         x: PORCELAIN_BOWL.cx,
         y: 0.25,
@@ -459,7 +1006,7 @@ export class TabletopPhysics {
       this.prismGlow = 1.0;
       const ev: CollisionEvent = {
         material: 'glass',
-        pitchHz: 880.0,
+        pitchHz: this.scaleHz[4] * 2,
         velocity: 0.72,
         x: GLASS_PRISM.cx,
         y: 0.35,
@@ -470,12 +1017,14 @@ export class TabletopPhysics {
     }
 
     if (isInsideCedarBox(x, z)) {
+      const idx = this.closestKalimbaTineIndex(x);
       this.cedarGlow = 1.0;
+      this.kalimbaGlows[idx] = 1.0;
       const ev: CollisionEvent = {
         material: 'wood',
-        pitchHz: 261.63,
+        pitchHz: this.scaleHz[idx],
         velocity: 0.76,
-        x,
+        x: CEDAR_BOX.cx + KALIMBA_TINE_OFFSETS[idx],
         y: CEDAR_BOX.height,
         z,
       };
@@ -487,7 +1036,7 @@ export class TabletopPhysics {
       this.addRipple(x, z, 1.0);
       const ev: CollisionEvent = {
         material: 'raindrop',
-        pitchHz: pitchFromPosition(x, z, 'raindrop'),
+        pitchHz: pitchFromPosition(x, z, 'raindrop', this.scaleHz),
         velocity: 0.65,
         x,
         y: WATER_BASIN.surfaceY,
@@ -516,9 +1065,10 @@ export class TabletopPhysics {
     const clampedDt = clamp(Number.isFinite(rawDt) ? rawDt : 0, 0, 0.05);
     const collisions: CollisionEvent[] = this.pendingCollisions.splice(0);
     const bowEvents: BowEvent[] = this.pendingBowEvents.splice(0);
+    const brushEvents: SurfaceBrushEvent[] = this.pendingBrushEvents.splice(0);
 
     if (clampedDt <= 0) {
-      return this.snapshot(collisions, bowEvents);
+      return this.snapshot(collisions, bowEvents, brushEvents);
     }
 
     const substeps = clampedDt > 0.024 ? 2 : 1;
@@ -531,18 +1081,29 @@ export class TabletopPhysics {
       this.stepTokens(dt, collisions);
       this.stepTokenCollisions(collisions);
 
-      // Decay zone luminescence
+      // Decay zone luminescence & kalimba tine excitation
       const decay = Math.exp(-dt * 2.4);
       this.bowlGlow = this.bowlGlow * decay < 0.004 ? 0 : this.bowlGlow * decay;
       this.prismGlow = this.prismGlow * decay < 0.004 ? 0 : this.prismGlow * decay;
       this.cedarGlow = this.cedarGlow * decay < 0.004 ? 0 : this.cedarGlow * decay;
+      const kDecay = Math.exp(-dt * 3.8);
+      for (let i = 0; i < this.kalimbaGlows.length; i++) {
+        const next = this.kalimbaGlows[i] * kDecay;
+        this.kalimbaGlows[i] = next < 0.004 ? 0 : next;
+      }
     }
 
     // Prune expired ripples and absorbed raindrops
     this.ripples = this.ripples.filter((r) => this.simTime - r.startTime < RIPPLE_LIFETIME_SEC);
-    this.tokens = this.tokens.filter((t) => t.alive);
+    this.tokens = this.tokens.filter((t) => {
+      if (!t.alive) {
+        this.fingerTokenCooldown.delete(t.id);
+        return false;
+      }
+      return true;
+    });
 
-    return this.snapshot(collisions, bowEvents);
+    return this.snapshot(collisions, bowEvents, brushEvents);
   }
 
   private stepAmbient(dt: number): void {
@@ -724,7 +1285,7 @@ export class TabletopPhysics {
         }
 
         if (impactVy > 0.6) {
-          t.vy = impactVy * t.restitution;
+          t.vy = impactVy * clamp(t.restitution * this.restitutionScale, 0.08, 0.96);
           const velNorm = clamp(impactVy * 0.18, 0.12, 1.0);
           if (inWater) {
             this.addRipple(t.x, t.z, clamp(0.35 + impactVy * 0.12, 0.3, 1.15));
@@ -738,8 +1299,10 @@ export class TabletopPhysics {
           t.vy = 0;
         }
 
-        // Rolling friction (extra viscous drag in water)
-        const f = Math.pow(inWater ? Math.min(t.friction, 0.94) : t.friction, frictionScale);
+        // Rolling friction (extra viscous drag in water, scaled by environment surface)
+        const baseF = inWater ? Math.min(t.friction, 0.94) : t.friction;
+        const effF = clamp(1 - (1 - baseF) * this.rollingFriction, 0.85, 0.999);
+        const f = Math.pow(effF, frictionScale);
         t.vx *= f;
         t.vz *= f;
         if (Math.abs(this.tiltX) < 0.01 && Math.abs(t.vx) < 0.008) t.vx = 0;
@@ -824,7 +1387,7 @@ export class TabletopPhysics {
         const relNormal = rvx * nx + rvz * nz;
         if (relNormal >= 0) continue;
 
-        const e = 0.5 * (a.restitution + b.restitution);
+        const e = clamp(0.5 * (a.restitution + b.restitution) * this.restitutionScale, 0.08, 0.96);
         const impulse = (-(1 + e) * relNormal) / (1 / a.mass + 1 / b.mass);
         a.vx -= (impulse / a.mass) * nx;
         a.vz -= (impulse / a.mass) * nz;
@@ -865,16 +1428,22 @@ export class TabletopPhysics {
     });
   }
 
-  private snapshot(collisions: CollisionEvent[], bowEvents: BowEvent[]): StepOutput {
+  private snapshot(
+    collisions: CollisionEvent[],
+    bowEvents: BowEvent[],
+    brushEvents: SurfaceBrushEvent[],
+  ): StepOutput {
     return {
       tokens: this.tokens,
       chimes: this.chimes,
       ripples: this.ripples,
       collisions,
       bowEvents,
+      brushEvents,
       bowlGlow: this.bowlGlow,
       prismGlow: this.prismGlow,
       cedarGlow: this.cedarGlow,
+      kalimbaGlows: [...this.kalimbaGlows] as [number, number, number, number, number],
     };
   }
 }

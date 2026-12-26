@@ -35,11 +35,37 @@
           </p>
 
           <div class="lp-hero-actions">
-            <a href="/bench/" class="ph-btn ph-btn-primary lp-cta-primary">
+            <a id="hero-workbench-cta" href="/bench/?env=hinoki-atelier" class="ph-btn ph-btn-primary lp-cta-primary">
               Enter the Workbench
               <span aria-hidden="true">→</span>
             </a>
             <a href="/xray/" class="ph-btn lp-cta-secondary">Explore X-Ray</a>
+          </div>
+
+          <div class="lp-env-switcher" role="group" aria-label="Switch acoustic environment">
+            <span class="lp-quick-label">World</span>
+            <div class="lp-env-pills" id="hero-env-pills">
+              <button type="button" class="lp-env-pill" data-env="hinoki-atelier" aria-pressed="true">
+                <span class="lp-mat-dot" style="--swatch: #c8a679" aria-hidden="true"></span>
+                Atelier
+              </button>
+              <button type="button" class="lp-env-pill" data-env="kyoto-garden" aria-pressed="false">
+                <span class="lp-mat-dot" style="--swatch: #556358" aria-hidden="true"></span>
+                Kyoto Garden
+              </button>
+              <button type="button" class="lp-env-pill" data-env="echo-cistern" aria-pressed="false">
+                <span class="lp-mat-dot" style="--swatch: #6d7174" aria-hidden="true"></span>
+                Echo Cistern
+              </button>
+              <button type="button" class="lp-env-pill" data-env="clockmaker-conservatory" aria-pressed="false">
+                <span class="lp-mat-dot" style="--swatch: #5a3b26" aria-hidden="true"></span>
+                Conservatory
+              </button>
+              <button type="button" class="lp-env-pill" data-env="tidal-cove" aria-pressed="false">
+                <span class="lp-mat-dot" style="--swatch: #3d4c56" aria-hidden="true"></span>
+                Tidal Cove
+              </button>
+            </div>
           </div>
 
           <div class="lp-quick-materials" role="group" aria-label="Quick drop acoustic material">
@@ -60,7 +86,7 @@
         </div>
 
         <div class="lp-hero-hint ph-mono" id="hero-hint" aria-live="polite">
-          Click stage to drop &amp; wake audio · Drag chimes to bow
+          Press &amp; drag through chimes, water, bowl &amp; marbles · Right-drag to orbit
         </div>
       </section>
 
@@ -178,7 +204,7 @@
           <div class="lp-editions-header">
             <div>
               <div class="lp-section-index ph-mono">03 · Curated Cassette Editions</div>
-              <h2 id="editions-heading" class="lp-heading">Four acoustic studies ready to play</h2>
+              <h2 id="editions-heading" class="lp-heading">Six acoustic studies ready to play</h2>
             </div>
             <a href="/archive/" class="ph-btn ph-btn-sm">Browse Archive →</a>
           </div>

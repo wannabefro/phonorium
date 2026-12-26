@@ -1,3 +1,4 @@
+import { isValidEnvironmentId } from '../data/environments.ts';
 import type { AcousticMaterial, DioramaPatch, DroppedTokenSpec, TapeParams } from '../types/phonorium.ts';
 
 const VALID_MATERIALS = new Set<AcousticMaterial>([
@@ -82,6 +83,9 @@ function compactPatch(patch: DioramaPatch): DioramaPatch {
     updatedAt: Math.round(Number.isFinite(patch.updatedAt) ? patch.updatedAt : Date.now()),
   };
 
+  if (isValidEnvironmentId(patch.environment)) {
+    out.environment = patch.environment;
+  }
   if (patch.hasFoleyBuffer) {
     out.hasFoleyBuffer = true;
   }
@@ -172,6 +176,9 @@ export function validatePatch(raw: unknown): DioramaPatch | null {
         : Date.now(),
   };
 
+  if (isValidEnvironmentId(obj.environment)) {
+    patch.environment = obj.environment;
+  }
   if (obj.hasFoleyBuffer === true) {
     patch.hasFoleyBuffer = true;
   }

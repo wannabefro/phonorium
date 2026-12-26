@@ -109,6 +109,26 @@ export class HtmlInCanvasController {
   private overlayCtx: DrawableContext2D | null = null;
   private disposed = false;
 
+  private cachedCssW = 1;
+  private cachedCssH = 1;
+  private cachedElW = 220;
+  private cachedElH = 132;
+  private contentDirty = true;
+  private lastVisible = false;
+  private lastQuad: [number, number, number, number, number, number, number, number] | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private readonly dirtyEvents: ReadonlyArray<keyof HTMLElementEventMap> = [
+    'input',
+    'change',
+    'focusin',
+    'focusout',
+    'keyup',
+    'click',
+  ];
+  private readonly onContentDirty = () => {
+    this.contentDirty = true;
+  };
+
   constructor(options: HtmlInCanvasOptions) {
     this.canvas = options.canvas as DrawableCanvasElement;
     this.jcardEl = options.jcardEl;
@@ -118,7 +138,32 @@ export class HtmlInCanvasController {
     this.supported = supportsHtmlInCanvas();
     this.docked = !this.supported;
 
+    this.refreshCachedSizes();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => {
+        this.refreshCachedSizes();
+        this.contentDirty = true;
+      });
+      this.resizeObserver.observe(this.canvas);
+      this.resizeObserver.observe(this.jcardEl);
+    }
+    for (const ev of this.dirtyEvents) {
+      this.jcardEl.addEventListener(ev, this.onContentDirty, { passive: true });
+    }
+
     this.applyPlacement();
+  }
+
+  private refreshCachedSizes(): void {
+    const r = this.canvas.getBoundingClientRect();
+    this.cachedCssW = Math.max(1, r.width || this.canvas.clientWidth || 1);
+    this.cachedCssH = Math.max(1, r.height || this.canvas.clientHeight || 1);
+    this.cachedElW = Math.max(1, this.jcardEl.offsetWidth || 220);
+    this.cachedElH = Math.max(1, this.jcardEl.offsetHeight || 132);
+  }
+
+  markDirty(): void {
+    this.contentDirty = true;
   }
 
   isSupported(): boolean {
@@ -139,6 +184,8 @@ export class HtmlInCanvasController {
       return;
     }
     this.docked = nextDocked;
+    this.contentDirty = true;
+    this.lastQuad = null;
     this.applyPlacement();
   }
 
@@ -183,6 +230,8 @@ export class HtmlInCanvasController {
 
   private applyPlacement(): void {
     if (this.disposed) return;
+    this.contentDirty = true;
+    this.lastQuad = null;
 
     if (this.docked || !this.supported) {
       this.removeOverlay();
@@ -241,25 +290,51 @@ export class HtmlInCanvasController {
   }
 
   update(): void {
-    if (this.disposed || this.docked || !this.supported) return;
+    if (
+      this.disposed ||
+      this.docked ||
+      !this.supported ||
+      (typeof document !== 'undefined' && document.hidden)
+    ) {
+      return;
+    }
 
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = Math.max(1, rect.width);
-    const cssH = Math.max(1, rect.height);
+    const cssW = this.cachedCssW;
+    const cssH = this.cachedCssH;
     const proj = this.getJCardProjection(cssW, cssH);
 
     if (!proj || !proj.visible) {
-      this.jcardEl.style.visibility = 'hidden';
-      if (this.overlayCtx && this.overlayCanvas) {
-        this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
+      if (this.lastVisible || this.contentDirty) {
+        this.jcardEl.style.visibility = 'hidden';
+        if (this.overlayCtx && this.overlayCanvas) {
+          this.overlayCtx.clearRect(0, 0, this.overlayCanvas.width, this.overlayCanvas.height);
+        }
+        this.lastVisible = false;
+        this.lastQuad = null;
+        this.contentDirty = false;
       }
       return;
     }
 
+    const [tl, tr, br, bl] = proj.quad;
+    if (this.lastVisible && !this.contentDirty && this.lastQuad) {
+      const maxDelta = Math.max(
+        Math.abs(tl.x - this.lastQuad[0]),
+        Math.abs(tl.y - this.lastQuad[1]),
+        Math.abs(tr.x - this.lastQuad[2]),
+        Math.abs(tr.y - this.lastQuad[3]),
+        Math.abs(br.x - this.lastQuad[4]),
+        Math.abs(br.y - this.lastQuad[5]),
+        Math.abs(bl.x - this.lastQuad[6]),
+        Math.abs(bl.y - this.lastQuad[7]),
+      );
+      if (maxDelta < 0.15) return;
+    }
+
     this.jcardEl.style.visibility = 'visible';
 
-    const elW = Math.max(1, this.jcardEl.offsetWidth || 220);
-    const elH = Math.max(1, this.jcardEl.offsetHeight || 132);
+    const elW = this.cachedElW;
+    const elH = this.cachedElH;
     const quadMatrix = computeQuadTransformMatrix(elW, elH, proj.quad) ?? proj.matrix;
 
     if (this.overlayCanvas && this.overlayCtx) {
@@ -284,7 +359,6 @@ export class HtmlInCanvasController {
         }
         ctx.save();
         // Affine approximation for 2D context canvas paint when element image is drawn directly
-        const [tl, tr, , bl] = proj.quad;
         ctx.setTransform(
           ((tr.x - tl.x) / elW) * dpr,
           ((tr.y - tl.y) / elW) * dpr,
@@ -298,7 +372,11 @@ export class HtmlInCanvasController {
       } catch {
         // Fallback safely to docked mode if experimental Chrome flag rejects transform
         this.setDocked(true);
+        return;
       }
+      this.lastVisible = true;
+      this.lastQuad = [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y];
+      this.contentDirty = false;
       return;
     }
 
@@ -308,6 +386,9 @@ export class HtmlInCanvasController {
           canvasTransform: quadMatrix,
           preserveHitTestOrder: true,
         });
+        this.lastVisible = true;
+        this.lastQuad = [tl.x, tl.y, tr.x, tr.y, br.x, br.y, bl.x, bl.y];
+        this.contentDirty = false;
       } catch {
         this.setDocked(true);
       }
@@ -316,6 +397,11 @@ export class HtmlInCanvasController {
 
   dispose(): void {
     this.disposed = true;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    for (const ev of this.dirtyEvents) {
+      this.jcardEl.removeEventListener(ev, this.onContentDirty);
+    }
     this.removeOverlay();
     if (this.jcardEl.parentElement !== this.dockContainer) {
       this.dockContainer.appendChild(this.jcardEl);

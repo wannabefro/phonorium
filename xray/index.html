@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Platform X-Ray — Phonorium Live 2026 Capabilities Inspector</title>
+    <meta
+      name="description"
+      content="Live browser inspection of WebGPU, WebCodecs, AudioWorklet, OPFS, CompressionStream, HTML-in-Canvas, Chrome Built-in AI, and Baseline 2026 CSS features."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/xray.css" />
+  </head>
+  <body>
+    <div class="xr-scroll-rail" aria-hidden="true">
+      <div class="xr-scroll-bar"></div>
+    </div>
+
+    <main class="xr-main">
+      <div class="xr-container">
+        <header class="xr-head">
+          <div class="xr-kicker ph-mono">Live Runtime Teardown</div>
+          <h1 class="xr-title">Platform X-Ray</h1>
+          <p class="xr-subtitle">
+            Every badge below is probed directly inside this browser tab — zero hardcoded claims,
+            zero external requests. Inspect which Baseline 2026 APIs are active and run live
+            micro-benchmarks locally.
+          </p>
+
+          <dl class="xr-telemetry-strip">
+            <div class="xr-stat">
+              <dt>Uploaded Bytes</dt>
+              <dd class="ph-mono" id="xr-upload-val">0 B</dd>
+              <span class="xr-stat-sub" id="xr-local-val">Probing local assets…</span>
+            </div>
+            <div class="xr-stat">
+              <dt>Capability Score</dt>
+              <dd class="ph-mono" id="xr-score-val">— / —</dd>
+              <span class="xr-stat-sub" id="xr-score-sub">Running probes</span>
+            </div>
+            <div class="xr-stat">
+              <dt>Cross-Origin Isolated</dt>
+              <dd class="ph-mono" id="xr-coi-val">—</dd>
+              <span class="xr-stat-sub">COOP / COEP headers</span>
+            </div>
+            <div class="xr-stat">
+              <dt>GPU Adapter</dt>
+              <dd class="ph-mono xr-stat-sm" id="xr-gpu-val">Probing…</dd>
+              <span class="xr-stat-sub" id="xr-gpu-sub">navigator.gpu</span>
+            </div>
+          </dl>
+        </header>
+
+        <section class="xr-section" aria-labelledby="xr-matrix-heading">
+          <div class="xr-section-head">
+            <div>
+              <div class="xr-kicker ph-mono">01 · Three-Tier Capability Matrix</div>
+              <h2 id="xr-matrix-heading" class="xr-section-title">Browser Feature Probes</h2>
+            </div>
+            <button type="button" id="xr-reprobe-btn" class="ph-btn ph-btn-sm">
+              Re-run All Probes
+            </button>
+          </div>
+
+          <div id="xr-tiers-container" class="xr-tiers-stack"></div>
+        </section>
+
+        <section class="xr-section xr-section-rule" aria-labelledby="xr-bench-heading">
+          <div class="xr-kicker ph-mono">02 · Interactive Micro-Benchmarks</div>
+          <h2 id="xr-bench-heading" class="xr-section-title">Verify the platform live</h2>
+
+          <div class="xr-bench-grid">
+            <article class="xr-bench-card">
+              <h3>CompressionStream (deflate-raw)</h3>
+              <p>
+                Compresses the <code>rain-on-brass</code> diorama JSON with native browser streams
+                and reports byte savings plus elapsed latency.
+              </p>
+              <button type="button" id="bench-compress-btn" class="ph-btn ph-btn-sm">
+                Run CompressionStream Benchmark
+              </button>
+              <pre id="bench-compress-out" class="xr-console ph-mono">Ready — click to measure.</pre>
+            </article>
+
+            <article class="xr-bench-card">
+              <h3>WebCodecs Hardware Encoders</h3>
+              <p>
+                Probes both <code>VideoEncoder</code> (H.264, VP9) and <code>AudioEncoder</code>
+                (AAC, Opus) support upfront with exact hardware acceleration flags.
+              </p>
+              <button type="button" id="bench-codecs-btn" class="ph-btn ph-btn-sm">
+                Probe WebCodecs Hardware Encoders
+              </button>
+              <pre id="bench-codecs-out" class="xr-console ph-mono">Ready — click to probe.</pre>
+            </article>
+
+            <article class="xr-bench-card">
+              <h3>OPFS Storage Persistence</h3>
+              <p>
+                Queries <code>storageClient.getStats()</code> and writes/reads a small timestamp
+                sentinel inside OPFS (or active fallback) to confirm local durability.
+              </p>
+              <button type="button" id="bench-opfs-btn" class="ph-btn ph-btn-sm">
+                Test OPFS Storage Persistence
+              </button>
+              <pre id="bench-opfs-out" class="xr-console ph-mono">Ready — click to test.</pre>
+            </article>
+
+            <article class="xr-bench-card">
+              <h3>Active CSS @supports Rules</h3>
+              <p>
+                Outputs the complete live 2026 CSS selector and property matrix evaluated by
+                <code>CSS.supports()</code> right now.
+              </p>
+              <button type="button" id="bench-css-btn" class="ph-btn ph-btn-sm">
+                Inspect Active @supports Rules
+              </button>
+              <div id="bench-css-out" class="xr-css-table-wrap"></div>
+            </article>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="xr-footer">
+      <div class="xr-container xr-footer-inner">
+        <span class="ph-mono">PHONORIUM · PLATFORM X-RAY</span>
+        <nav class="xr-footer-links" aria-label="Footer navigation">
+          <a href="/">Studio</a>
+          <a href="/bench/">Workbench</a>
+          <a href="/archive/">Archive</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/pages/xray.ts"></script>
+  </body>
+</html>

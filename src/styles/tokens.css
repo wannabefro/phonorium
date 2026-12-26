@@ -1,0 +1,99 @@
+/* Phonorium Design Tokens — Late-2026 Baseline CSS (light-dark, relative colors, contrast-color) */
+
+:root {
+  color-scheme: light dark;
+
+  /* Surface & Paper Palette (Japanese Architectural Scale Model + Dieter Rams Hardware) */
+  --bg-page: light-dark(#f3eee4, #161513);
+  --bg-elevated: light-dark(#faf7f1, #201e1b);
+  --bg-panel: light-dark(rgba(250, 247, 241, 0.88), rgba(28, 26, 22, 0.88));
+  --bg-well: light-dark(#e9e2d5, #12110f);
+  --bg-wood: light-dark(#d8be95, #3a2e22);
+
+  /* Ink & Typography */
+  --ink: light-dark(#1c1a17, #ede6da);
+  --ink-muted: light-dark(#5c564d, #a69d8e);
+  --ink-soft: light-dark(#7d7569, #847b6d);
+
+  /* Architectural Hairlines */
+  --hairline: light-dark(rgba(28, 26, 23, 0.13), rgba(237, 230, 218, 0.13));
+  --hairline-strong: light-dark(rgba(28, 26, 23, 0.24), rgba(237, 230, 218, 0.24));
+
+  /* Hardware Material Accents (Zero Neon / Zero Purple) */
+  --accent: light-dark(#c64729, #de6b48);
+  --accent-soft: light-dark(rgba(198, 71, 41, 0.11), rgba(222, 107, 72, 0.16));
+  --brass: light-dark(#a8823c, #caa35a);
+  --brass-soft: light-dark(rgba(168, 130, 60, 0.14), rgba(202, 163, 90, 0.18));
+  --celadon: light-dark(#526f60, #7fa18f);
+  --amber: light-dark(#b96d27, #d9873c);
+  --slate: light-dark(#3b5b78, #7ca2c4);
+
+  /* Status */
+  --ok: light-dark(#3f6d52, #73ab8a);
+  --warn: light-dark(#9a6720, #d99b43);
+  --err: light-dark(#b03624, #df6350);
+
+  /* Typography */
+  --font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+  --font-sans: "Avenir Next", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  /* Geometry & Motion */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --nav-height: 54px;
+
+  --shadow-card: light-dark(
+    0 1px 2px rgba(28, 26, 23, 0.05), 0 12px 32px rgba(28, 26, 23, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.35), 0 14px 36px rgba(0, 0, 0, 0.38)
+  );
+  --shadow-panel: light-dark(
+    0 10px 40px rgba(28, 26, 23, 0.12), 0 1px 3px rgba(28, 26, 23, 0.08),
+    0 14px 44px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4)
+  );
+
+  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Subtle local SVG paper-grain noise (zero external requests) */
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Fallback variable definitions for browsers lacking light-dark() */
+@supports not (color: light-dark(#000, #fff)) {
+  :root {
+    --bg-page: #f3eee4;
+    --bg-elevated: #faf7f1;
+    --bg-panel: rgba(250, 247, 241, 0.9);
+    --bg-well: #e9e2d5;
+    --ink: #1c1a17;
+    --ink-muted: #5c564d;
+    --ink-soft: #7d7569;
+    --hairline: rgba(28, 26, 23, 0.13);
+    --hairline-strong: rgba(28, 26, 23, 0.24);
+    --accent: #c64729;
+    --brass: #a8823c;
+  }
+  :root[data-theme="dark"] {
+    --bg-page: #161513;
+    --bg-elevated: #201e1b;
+    --bg-panel: rgba(28, 26, 22, 0.92);
+    --bg-well: #12110f;
+    --ink: #ede6da;
+    --ink-muted: #a69d8e;
+    --ink-soft: #847b6d;
+    --hairline: rgba(237, 230, 218, 0.13);
+    --hairline-strong: rgba(237, 230, 218, 0.24);
+    --accent: #de6b48;
+    --brass: #caa35a;
+  }
+}

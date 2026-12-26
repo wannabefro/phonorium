@@ -1,0 +1,28 @@
+{
+  "name": "phonorium",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-server miniature acoustic diorama and foley tape-loop workbench showcasing the late-2026 web platform.",
+  "scripts": {
+    "dev": "vite --port 4173 --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --host 127.0.0.1",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:dsp": "bash dsp/build.sh"
+  },
+  "dependencies": {
+    "@trystero-p2p/nostr": "0.27.0",
+    "mediabunny": "1.66.8",
+    "three": "0.188.0",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "0.188.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

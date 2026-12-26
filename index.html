@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Phonorium — Miniature Acoustic Diorama &amp; Cassette Workbench</title>
+    <meta
+      name="description"
+      content="A zero-server miniature acoustic diorama and foley cassette workbench showcasing WebGPU, Rust WASM AudioWorklet, WebCodecs, OPFS, and Baseline 2026 CSS."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/landing.css" />
+  </head>
+  <body>
+    <div class="lp-scroll-rail" aria-hidden="true">
+      <div class="lp-scroll-bar"></div>
+    </div>
+
+    <main>
+      <section class="lp-hero" aria-label="Interactive Rain on Brass miniature diorama">
+        <canvas
+          id="hero-canvas"
+          class="lp-hero-canvas"
+          aria-label="3D hinoki wood acoustic diorama with water ripple basin, porcelain bowl, brass chimes, and micro-cassette deck"
+        ></canvas>
+        <div class="lp-hero-scrim" aria-hidden="true"></div>
+
+        <div class="lp-hero-overlay">
+          <h1 class="lp-title">Phonorium</h1>
+          <p class="lp-subtitle">
+            A zero-server miniature acoustic diorama and cassette foley workbench engineered for the
+            late-2026 web platform.
+          </p>
+
+          <div class="lp-hero-actions">
+            <a href="/bench/" class="ph-btn ph-btn-primary lp-cta-primary">
+              Enter the Workbench
+              <span aria-hidden="true">→</span>
+            </a>
+            <a href="/xray/" class="ph-btn lp-cta-secondary">Explore X-Ray</a>
+          </div>
+
+          <div class="lp-quick-materials" role="group" aria-label="Quick drop acoustic material">
+            <span class="lp-quick-label">Drop specimen</span>
+            <button type="button" class="lp-mat-chip" data-material="glass" aria-pressed="true">
+              <span class="lp-mat-dot" style="--swatch: #7da6b8" aria-hidden="true"></span>
+              Glass
+            </button>
+            <button type="button" class="lp-mat-chip" data-material="brass" aria-pressed="false">
+              <span class="lp-mat-dot" style="--swatch: #b8924a" aria-hidden="true"></span>
+              Brass
+            </button>
+            <button type="button" class="lp-mat-chip" data-material="raindrop" aria-pressed="false">
+              <span class="lp-mat-dot" style="--swatch: #6c91a6" aria-hidden="true"></span>
+              Rain
+            </button>
+          </div>
+        </div>
+
+        <div class="lp-hero-hint ph-mono" id="hero-hint" aria-live="polite">
+          Click stage to drop &amp; wake audio · Drag chimes to bow
+        </div>
+      </section>
+
+      <section id="why" class="lp-section lp-reveal" aria-labelledby="why-heading">
+        <div class="lp-container">
+          <div class="lp-section-index ph-mono">01 · Platform Thesis</div>
+          <div class="lp-thesis-grid">
+            <div>
+              <h2 id="why-heading" class="lp-heading">Why Phonorium Exists</h2>
+            </div>
+            <div class="lp-thesis-copy">
+              <p class="lp-lead">
+                Modern browsers now ship hardware-class compute, synthesis, video encoding, and
+                local persistence by default — yet almost no everyday software treats them as
+                native building blocks.
+              </p>
+              <p class="lp-body">
+                While WebGPU reaches roughly 89.46% of devices and WebCodecs reaches 95.5%, fewer
+                than 0.004% of web workloads meaningfully tap the GPU. Phonorium demonstrates what
+                becomes possible when a tactile creative instrument drops external CDNs, heavy JS
+                libraries, and cloud upload servers in favor of a strict three-tier
+                progressive-enhancement discipline.
+              </p>
+            </div>
+          </div>
+
+          <dl class="lp-metrics-strip">
+            <div class="lp-metric-item">
+              <dt>WebGPU Reach</dt>
+              <dd class="ph-mono">89.46%</dd>
+            </div>
+            <div class="lp-metric-item">
+              <dt>WebCodecs Reach</dt>
+              <dd class="ph-mono">95.5%</dd>
+            </div>
+            <div class="lp-metric-item">
+              <dt>Sites Using GPU</dt>
+              <dd class="ph-mono">0.004%</dd>
+            </div>
+            <div class="lp-metric-item">
+              <dt>Server Uploads</dt>
+              <dd class="ph-mono" id="lp-upload-stat">0 KB</dd>
+            </div>
+          </dl>
+
+          <div class="lp-tiers-row">
+            <div class="lp-tier">
+              <span class="ph-mono lp-tier-tag">Tier 1 · Baseline 2026</span>
+              <p>AudioWorklet + WASM, OPFS, CompressionStream, Popover, View Transitions, WebCodecs.</p>
+            </div>
+            <div class="lp-tier">
+              <span class="ph-mono lp-tier-tag">Tier 2 · Progressive</span>
+              <p>WebGPU TSL shaders, Anchor Positioning, contrast-color(), base-select, Web MIDI.</p>
+            </div>
+            <div class="lp-tier">
+              <span class="ph-mono lp-tier-tag">Tier 3 · Bleeding Edge</span>
+              <p>HTML-in-Canvas drawable J-cards, Chrome Built-in AI liner notes, CSS random().</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="architecture" class="lp-section lp-section-rule lp-reveal" aria-labelledby="arch-heading">
+        <div class="lp-container">
+          <div class="lp-section-index ph-mono">02 · Zero-Asset Architecture</div>
+          <h2 id="arch-heading" class="lp-heading lp-heading-spaced">
+            Synthesized on-device, frame by frame
+          </h2>
+
+          <div class="lp-arch-grid">
+            <article class="lp-arch-col">
+              <div class="ph-mono lp-arch-num">I.</div>
+              <h3>Physical-Modeling WASM AudioWorklet</h3>
+              <p>
+                A zero-dependency Rust DSP kernel compiles to a compact WebAssembly binary running
+                inside a dedicated 128-sample AudioWorklet thread. Sixteen polyphonic modal and
+                waveguide voices model porcelain, glass, hollow cedar, brass chimes, and Minnaert
+                raindrops through a stereo wow-and-flutter micro-cassette tape loop with HRTF
+                headphone spatialization.
+              </p>
+              <div class="lp-arch-spec ph-mono">No sample packs · 48 kHz stereo · HRTF</div>
+            </article>
+
+            <article class="lp-arch-col">
+              <div class="ph-mono lp-arch-num">II.</div>
+              <h3>GPU/TSL Wave Heightfield &amp; HTML-in-Canvas</h3>
+              <p>
+                Three.js WebGPU with TSL node materials synthesizes the beveled hinoki wood grain
+                and evaluates shallow-water acoustic ripple impulses directly in shader math,
+                falling back transparently to WebGL 2 where required. On Chrome 157+, the editable
+                cassette J-card mounts via drawable HTML-in-Canvas while remaining a crisp docked
+                form elsewhere.
+              </p>
+              <div class="lp-arch-spec ph-mono">WGSL / GLSL parity · Zero texture fetches</div>
+            </article>
+
+            <article class="lp-arch-col">
+              <div class="ph-mono lp-arch-num">III.</div>
+              <h3>Hardware MP4 &amp; Serverless P2P Rooms</h3>
+              <p>
+                Reels press locally via WebCodecs and Mediabunny — probing both video and audio
+                encoders upfront before falling back to MediaRecorder WebM. Patches persist to the
+                Origin Private File System, compress into shareable URL hashes with native
+                CompressionStream, and sync collaboratively over serverless WebRTC jam rooms paired
+                with Yjs CRDT state.
+              </p>
+              <div class="lp-arch-spec ph-mono">0 KB uploaded · OPFS sync · Yjs CRDT</div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="editions" class="lp-section lp-section-rule lp-reveal" aria-labelledby="editions-heading">
+        <div class="lp-container">
+          <div class="lp-editions-header">
+            <div>
+              <div class="lp-section-index ph-mono">03 · Curated Cassette Editions</div>
+              <h2 id="editions-heading" class="lp-heading">Four acoustic studies ready to play</h2>
+            </div>
+            <a href="/archive/" class="ph-btn ph-btn-sm">Browse Archive →</a>
+          </div>
+
+          <div id="lp-editions-grid" class="lp-editions-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="lp-footer">
+      <div class="lp-container lp-footer-inner">
+        <div class="lp-footer-brand">
+          <span class="ph-brand-mark" aria-hidden="true"></span>
+          <span class="ph-mono">PHONORIUM</span>
+          <span class="lp-footer-note">Local-first acoustic study · 0 external CDNs</span>
+        </div>
+        <nav class="lp-footer-links" aria-label="Footer navigation">
+          <a href="/bench/">Workbench</a>
+          <a href="/archive/">Archive</a>
+          <a href="/xray/">Platform X-Ray</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/pages/landing.ts"></script>
+  </body>
+</html>

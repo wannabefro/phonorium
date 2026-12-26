@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Archive — Phonorium Local Cassette Shelf</title>
+    <meta
+      name="description"
+      content="Browse, import, export, and share local-first Phonorium diorama cassettes stored directly inside your browser via OPFS."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/archive.css" />
+  </head>
+  <body>
+    <main class="ar-main">
+      <div class="ar-container">
+        <header class="ar-head">
+          <div>
+            <div class="ar-kicker ph-mono">Local-First Cassette Shelf</div>
+            <h1 class="ar-title">Archive</h1>
+            <p class="ar-subtitle">
+              Saved benches live strictly on this device inside the Origin Private File System.
+              Export portable <code>.phonorium</code> files or copy compressed <code>#patch=</code>
+              links anytime.
+            </p>
+          </div>
+
+          <div class="ar-toolbar" role="toolbar" aria-label="Archive actions">
+            <a href="/bench/" class="ph-btn ph-btn-primary">New Bench</a>
+            <button type="button" id="ar-import-btn" class="ph-btn">Import .phonorium</button>
+            <input
+              type="file"
+              id="ar-import-input"
+              accept=".phonorium,application/json"
+              class="ph-sr-only"
+              aria-label="Choose a .phonorium cassette file to import"
+            />
+          </div>
+        </header>
+
+        <section class="ar-status-bar" aria-label="Storage backend status">
+          <div class="ar-storage-summary">
+            <span id="ar-storage-badge" class="ph-chip ph-chip-ok">Checking OPFS…</span>
+            <span id="ar-storage-detail" class="ph-mono ar-storage-detail">
+              Scanning local cassette vault
+            </span>
+          </div>
+          <button type="button" id="ar-persist-btn" class="ph-btn ph-btn-sm">
+            Request Durable Storage
+          </button>
+        </section>
+
+        <div id="ar-toast" class="ar-toast ph-mono" role="status" aria-live="polite" hidden></div>
+
+        <section class="ar-section" aria-labelledby="ar-saved-heading">
+          <div class="ar-section-head">
+            <h2 id="ar-saved-heading" class="ar-section-title">Saved Local Cassettes</h2>
+            <span id="ar-saved-count" class="ph-mono ar-count">0 saved</span>
+          </div>
+          <div id="ar-saved-grid" class="ar-grid"></div>
+        </section>
+
+        <section class="ar-section ar-section-rule" aria-labelledby="ar-curated-heading">
+          <div class="ar-section-head">
+            <h2 id="ar-curated-heading" class="ar-section-title">Curated Studio Editions</h2>
+            <span class="ph-mono ar-count">4 built-in</span>
+          </div>
+          <div id="ar-curated-grid" class="ar-grid"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="ar-footer">
+      <div class="ar-container ar-footer-inner">
+        <span class="ph-mono">PHONORIUM · OPFS ARCHIVE</span>
+        <nav class="ar-footer-links" aria-label="Footer navigation">
+          <a href="/">Studio</a>
+          <a href="/bench/">Workbench</a>
+          <a href="/xray/">Platform X-Ray</a>
+        </nav>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/pages/archive.ts"></script>
+  </body>
+</html>

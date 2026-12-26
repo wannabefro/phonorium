@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Phonorium Workbench — Miniature Acoustic Stage</title>
+    <meta
+      name="description"
+      content="Live zero-server miniature acoustic diorama and cassette tape-loop workbench powered by WebGPU, Rust WASM AudioWorklet, OPFS, WebCodecs, and P2P WebRTC."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
+    <link rel="stylesheet" href="/src/styles/base.css" />
+    <link rel="stylesheet" href="/src/styles/bench.css" />
+  </head>
+  <body class="bench-body">
+    <div id="nav-mount"></div>
+
+    <main id="bench-main" class="bench-main">
+      <h1 class="ph-sr-only">Phonorium Workbench</h1>
+
+      <section class="stage-viewport" aria-label="Interactive miniature acoustic diorama">
+        <canvas
+          id="stage-canvas"
+          content="drawable"
+          tabindex="0"
+          aria-label="Miniature acoustic stage. Click to drop materials, drag brass chimes to bow, right-drag to orbit."
+        >
+          <form id="cassette-jcard" class="jcard-form" drawable autocomplete="off" novalidate>
+            <div class="jcard-spine" aria-hidden="true">
+              <span class="jcard-spine-label">PHONORIUM · C-04</span>
+              <span class="jcard-spine-mark"></span>
+            </div>
+            <div class="jcard-body">
+              <div class="jcard-sticker-notch" aria-hidden="true"></div>
+              <label class="jcard-field">
+                <span class="ph-sr-only">Cassette title</span>
+                <input
+                  id="jcard-title"
+                  name="title"
+                  type="text"
+                  class="jcard-input jcard-title-input"
+                  maxlength="48"
+                  placeholder="Untitled Study"
+                />
+              </label>
+              <label class="jcard-field">
+                <span class="ph-sr-only">Cassette subtitle</span>
+                <input
+                  id="jcard-subtitle"
+                  name="subtitle"
+                  type="text"
+                  class="jcard-input jcard-subtitle-input"
+                  maxlength="72"
+                  placeholder="Studio notes · acoustic sketch"
+                />
+              </label>
+              <label class="jcard-field">
+                <span class="ph-sr-only">Timestamped liner notes</span>
+                <textarea
+                  id="jcard-notes"
+                  name="notes"
+                  class="jcard-notes"
+                  rows="2"
+                  maxlength="400"
+                  placeholder="00:00 Studio take…"
+                ></textarea>
+              </label>
+              <div class="jcard-index-strip ph-mono">
+                <span>SIDE A</span>
+                <span id="jcard-shell-tag">OXIDIZED BRASS</span>
+                <span>48 KHZ</span>
+              </div>
+            </div>
+          </form>
+        </canvas>
+
+        <!-- Cross-Document View Transition Cassette Identity Badge (never inside display: contents) -->
+        <button
+          id="cassette-badge"
+          type="button"
+          class="cassette-badge"
+          commandfor="jcard-popover"
+          command="toggle-popover"
+          aria-label="Edit active cassette J-card"
+        >
+          <span class="cassette-badge-shell" aria-hidden="true">
+            <span class="cassette-badge-window">
+              <span class="cassette-badge-reel"></span>
+              <span class="cassette-badge-reel"></span>
+            </span>
+          </span>
+          <span class="cassette-badge-meta">
+            <span id="badge-title" class="cassette-badge-title">Rain on Brass</span>
+            <span id="badge-subtitle" class="cassette-badge-subtitle ph-mono">Study 01 · Water basin</span>
+          </span>
+        </button>
+
+        <!-- Unobtrusive Corner Telemetry Strip -->
+        <aside class="status-strip" aria-label="Live stage status">
+          <div class="status-pills">
+            <span id="status-backend" class="ph-chip status-chip">Probing…</span>
+            <span id="status-fps" class="ph-chip status-chip ph-mono">-- FPS</span>
+            <span class="ph-chip status-chip ph-mono">
+              <span id="status-audio-led" class="audio-led" data-active="false" aria-hidden="true"></span>
+              <span id="status-voices">0v</span>
+            </span>
+          </div>
+          <p class="stage-hint">Click stage to drop · Drag chimes to bow · Right-drag to orbit</p>
+        </aside>
+
+        <!-- iOS Audio Interruption Recovery Banner -->
+        <div id="audio-interrupt-banner" class="interrupt-banner" role="alert" hidden>
+          <span>Studio audio was interrupted by the system.</span>
+          <button id="resume-audio-btn" type="button" class="ph-btn ph-btn-primary ph-btn-sm">
+            Resume Studio Audio
+          </button>
+        </div>
+
+        <!-- Subtle Transient Status Toast -->
+        <div id="bench-toast" class="bench-toast ph-mono" role="status" aria-live="polite" hidden></div>
+
+        <!-- Hardware Hint Tooltips (progressive popover="hint") -->
+        <div id="hint-mic" popover="hint" class="rail-hint">Record 2s mic foley (or click again to stop)</div>
+        <div id="hint-play" popover="hint" class="rail-hint">Play / pause tape loop (Space)</div>
+        <div id="hint-rain" popover="hint" class="rail-hint">Toggle ambient rain (R)</div>
+        <div id="hint-orbit" popover="hint" class="rail-hint">Toggle orbit camera drag (O)</div>
+        <div id="hint-clear" popover="hint" class="rail-hint">Clear dropped tokens (C)</div>
+      </section>
+
+      <!-- Floating Tactile Lower Hardware Control Rail -->
+      <div class="control-rail-wrap">
+        <nav class="control-rail" aria-label="Workbench hardware controls">
+          <div class="rail-group">
+            <label class="ph-sr-only" for="material-select">Acoustic material</label>
+            <select
+              id="material-select"
+              class="material-select"
+              title="Acoustic material (keys 1–5)"
+              aria-label="Acoustic material"
+            >
+              <option value="glass" data-ratio="1 : 2.32 : 4.25" data-swatch="#7da6b8" selected>Glass</option>
+              <option value="porcelain" data-ratio="1 : 2.76 : 5.40" data-swatch="#e7e1d5">Porcelain</option>
+              <option value="wood" data-ratio="1 : 3.98 : 9.20" data-swatch="#b88454">Wood</option>
+              <option value="brass" data-ratio="1 : 2.00 : 2.76" data-swatch="#b8924a">Brass</option>
+              <option value="raindrop" data-ratio="Minnaert chirp" data-swatch="#6c91a6">Rain</option>
+            </select>
+
+            <button
+              id="btn-foley-mic"
+              type="button"
+              class="rail-btn rail-mic-btn"
+              aria-pressed="false"
+              data-hint="hint-mic"
+              title="Hold or click to record 2s foley"
+            >
+              <svg class="mic-ring" viewBox="0 0 28 28" width="22" height="22" aria-hidden="true">
+                <circle class="mic-ring-bg" cx="14" cy="14" r="11" />
+                <circle class="mic-ring-prog" cx="14" cy="14" r="11" />
+                <circle class="mic-ring-core" cx="14" cy="14" r="4" />
+              </svg>
+              <span id="btn-foley-mic-label">2s Mic</span>
+            </button>
+          </div>
+
+          <span class="rail-divider" aria-hidden="true"></span>
+
+          <div class="rail-group">
+            <button
+              id="btn-play"
+              type="button"
+              class="rail-btn rail-icon-btn"
+              aria-pressed="true"
+              aria-label="Play or pause tape loop"
+              data-hint="hint-play"
+              title="Play / pause tape loop (Space)"
+            >
+              <span class="rail-led" aria-hidden="true"></span>
+              <span id="btn-play-label">Play</span>
+            </button>
+
+            <button
+              id="btn-rain"
+              type="button"
+              class="rail-btn rail-icon-btn"
+              aria-pressed="true"
+              aria-label="Toggle ambient rain"
+              data-hint="hint-rain"
+              title="Toggle ambient rain (R)"
+            >
+              <span class="rail-led" aria-hidden="true"></span>
+              <span>Rain</span>
+            </button>
+
+            <button
+              id="btn-orbit"
+              type="button"
+              class="rail-btn rail-icon-btn"
+              aria-pressed="false"
+              aria-label="Toggle orbit camera mode"
+              data-hint="hint-orbit"
+              title="Toggle orbit camera (O)"
+            >
+              <span>Orbit</span>
+            </button>
+
+            <button
+              id="btn-clear"
+              type="button"
+              class="rail-btn rail-icon-btn"
+              aria-label="Clear dropped tokens"
+              data-hint="hint-clear"
+              title="Clear stage tokens (C)"
+            >
+              <span>Clear</span>
+            </button>
+          </div>
+
+          <span class="rail-divider" aria-hidden="true"></span>
+
+          <div class="rail-group">
+            <button
+              id="btn-tape"
+              type="button"
+              class="rail-btn rail-panel-btn"
+              data-anchor-id="tape"
+              commandfor="tape-popover"
+              command="toggle-popover"
+              title="Tape deck parameters & cassette shell color"
+            >
+              Tape
+            </button>
+
+            <button
+              id="btn-jcard"
+              type="button"
+              class="rail-btn rail-panel-btn"
+              data-anchor-id="jcard"
+              commandfor="jcard-popover"
+              command="toggle-popover"
+              title="Cassette J-card, foley buffer & optional local AI"
+            >
+              J-Card
+            </button>
+
+            <button
+              id="btn-jam"
+              type="button"
+              class="rail-btn rail-panel-btn"
+              data-anchor-id="jam"
+              commandfor="jam-popover"
+              command="toggle-popover"
+              title="Serverless P2P jam room"
+            >
+              <span id="jam-dot" class="rail-led rail-led-sm" aria-hidden="true"></span>
+              <span>Jam</span>
+            </button>
+
+            <button
+              id="btn-export"
+              type="button"
+              class="rail-btn rail-panel-btn rail-btn-accent"
+              data-anchor-id="export"
+              commandfor="export-popover"
+              command="toggle-popover"
+              title="Press MP4 or WebM video reel"
+            >
+              Press Reel
+            </button>
+
+            <button
+              id="btn-share"
+              type="button"
+              class="rail-btn rail-panel-btn"
+              data-anchor-id="share"
+              commandfor="share-popover"
+              command="toggle-popover"
+              title="Save locally or share compressed link"
+            >
+              Save
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      <!-- Popover 1: Tape Loop & Cassette Shell Theme -->
+      <section
+        id="tape-popover"
+        popover="auto"
+        class="rail-popover"
+        data-anchor="tape"
+        aria-label="Tape loop and shell color controls"
+      >
+        <div class="pop-header">
+          <h2 class="pop-title">Tape Deck</h2>
+          <button id="btn-tape-reset" type="button" class="ph-btn ph-btn-ghost ph-btn-sm">Reset</button>
+        </div>
+
+        <div class="slider-list">
+          <label class="slider-row" for="slider-wow">
+            <span class="slider-label">Wow</span>
+            <input id="slider-wow" type="range" min="0" max="1" step="0.01" value="0.24" />
+            <span id="val-wow" class="slider-val ph-mono">24%</span>
+          </label>
+          <label class="slider-row" for="slider-flutter">
+            <span class="slider-label">Flutter</span>
+            <input id="slider-flutter" type="range" min="0" max="1" step="0.01" value="0.14" />
+            <span id="val-flutter" class="slider-val ph-mono">14%</span>
+          </label>
+          <label class="slider-row" for="slider-saturation">
+            <span class="slider-label">Saturation</span>
+            <input id="slider-saturation" type="range" min="0" max="1" step="0.01" value="0.22" />
+            <span id="val-saturation" class="slider-val ph-mono">22%</span>
+          </label>
+          <label class="slider-row" for="slider-feedback">
+            <span class="slider-label">Feedback</span>
+            <input id="slider-feedback" type="range" min="0" max="0.92" step="0.01" value="0.42" />
+            <span id="val-feedback" class="slider-val ph-mono">42%</span>
+          </label>
+          <label class="slider-row" for="slider-mix">
+            <span class="slider-label">Wet Mix</span>
+            <input id="slider-mix" type="range" min="0" max="1" step="0.01" value="0.45" />
+            <span id="val-mix" class="slider-val ph-mono">45%</span>
+          </label>
+          <label class="slider-row" for="slider-speed">
+            <span class="slider-label">Speed</span>
+            <input id="slider-speed" type="range" min="0.5" max="1.5" step="0.01" value="1.0" />
+            <span id="val-speed" class="slider-val ph-mono">1.00×</span>
+          </label>
+        </div>
+
+        <hr class="pop-sep" />
+
+        <div class="swatch-section">
+          <div class="pop-subhead">
+            <span>Cassette Shell</span>
+            <span id="shell-color-hex" class="ph-mono">#b8924a</span>
+          </div>
+          <div class="swatch-row">
+            <div id="cassette-swatches" class="swatch-list" role="group" aria-label="Preset cassette shell colors"></div>
+            <label class="color-picker-wrap" title="Pick custom shell color">
+              <span class="ph-sr-only">Custom cassette shell color</span>
+              <input id="shell-color-input" type="color" value="#b8924a" />
+            </label>
+          </div>
+        </div>
+
+        <hr class="pop-sep" />
+
+        <div class="pop-foot-meta ph-mono">
+          <span>MIDI Input</span>
+          <span id="midi-status">Waiting / unsupported</span>
+        </div>
+      </section>
+
+      <!-- Popover 2: J-Card, Foley & Opt-in Local AI -->
+      <section
+        id="jcard-popover"
+        popover="auto"
+        class="rail-popover rail-popover-wide"
+        data-anchor="jcard"
+        aria-label="Cassette J-card, foley buffer, and optional local AI"
+      >
+        <div class="pop-header">
+          <h2 class="pop-title">Cassette J-Card</h2>
+          <button id="btn-jcard-mode" type="button" class="ph-btn ph-btn-sm">Dock Here</button>
+        </div>
+
+        <div id="jcard-dock-container" class="jcard-dock-container">
+          <p id="jcard-projected-note" class="pop-note" hidden>
+            J-card is projected onto the 3D stage via HTML-in-Canvas. Switch to Dock Here to edit inline.
+          </p>
+        </div>
+
+        <hr class="pop-sep" />
+
+        <div class="foley-section">
+          <div class="pop-subhead">
+            <span>Foley Buffer</span>
+            <span id="foley-meta" class="ph-mono">No foley loaded</span>
+          </div>
+          <canvas id="foley-waveform" class="foley-waveform" width="320" height="48"></canvas>
+          <div class="btn-row">
+            <button id="btn-drop-foley" type="button" class="ph-btn ph-btn-primary ph-btn-sm" disabled>
+              Drop Foley Token
+            </button>
+            <button id="btn-record-foley-inline" type="button" class="ph-btn ph-btn-sm">2s Mic</button>
+            <button id="btn-demo-mug" type="button" class="ph-btn ph-btn-sm">Demo Mug Tap</button>
+            <button id="btn-demo-paper" type="button" class="ph-btn ph-btn-sm">Paper</button>
+          </div>
+        </div>
+
+        <hr class="pop-sep" />
+
+        <div class="ai-section">
+          <div class="pop-subhead">
+            <span>Local AI Helpers</span>
+            <span class="ph-chip">Opt-in</span>
+          </div>
+          <div class="btn-stack">
+            <button id="btn-transcribe" type="button" class="ph-btn ph-btn-sm" disabled>
+              Transcribe Memo (41 MB Whisper-tiny)
+            </button>
+            <button id="btn-draft-notes" type="button" class="ph-btn ph-btn-sm" hidden>
+              Draft Liner Notes (Built-in AI)
+            </button>
+          </div>
+          <p id="safari-wasm-note" class="pop-note pop-note-warn" hidden>
+            Safari / iOS WebKit detected: Whisper uses plain q8 WASM backend to avoid WebGPU memory leaks.
+          </p>
+          <p id="ai-status" class="pop-note ph-mono" hidden></p>
+          <progress id="ai-progress" class="pop-progress" max="100" value="0" hidden></progress>
+        </div>
+      </section>
+
+      <!-- Popover 3: Serverless P2P Jam Room -->
+      <section
+        id="jam-popover"
+        popover="auto"
+        class="rail-popover"
+        data-anchor="jam"
+        aria-label="Serverless peer-to-peer jam room"
+      >
+        <div class="pop-header">
+          <h2 class="pop-title">P2P Jam Room</h2>
+          <span id="jam-status-pill" class="ph-chip">Offline</span>
+        </div>
+
+        <div id="jam-join-panel" class="jam-stack">
+          <p class="pop-note">
+            Serverless WebRTC via Nostr signaling + Yjs CRDT, plus instant BroadcastChannel sync between local tabs.
+          </p>
+          <button id="btn-jam-create" type="button" class="ph-btn ph-btn-primary ph-btn-sm">
+            Create Jam Room
+          </button>
+          <form id="jam-join-form" class="inline-form" autocomplete="off">
+            <label class="ph-sr-only" for="jam-room-input">Room code</label>
+            <input
+              id="jam-room-input"
+              type="text"
+              class="pop-input ph-mono"
+              placeholder="Paste room code"
+              maxlength="48"
+            />
+            <button id="btn-jam-join" type="submit" class="ph-btn ph-btn-sm">Join</button>
+          </form>
+        </div>
+
+        <div id="jam-active-panel" class="jam-stack" hidden>
+          <div class="room-banner">
+            <div>
+              <div class="pop-micro">Active Room</div>
+              <div id="jam-room-id" class="ph-mono room-code">—</div>
+            </div>
+            <button id="btn-jam-leave" type="button" class="ph-btn ph-btn-ghost ph-btn-sm">Leave</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-jam-copy" type="button" class="ph-btn ph-btn-sm">Copy Invite Link</button>
+            <button id="btn-jam-audio" type="button" class="ph-btn ph-btn-sm" aria-pressed="false">
+              Share Live Audio
+            </button>
+          </div>
+          <div>
+            <div class="pop-subhead">
+              <span>Live Peers</span>
+              <span id="jam-peer-count" class="ph-mono">1</span>
+            </div>
+            <ul id="jam-peers-list" class="peer-list"></ul>
+          </div>
+        </div>
+
+        <p id="jam-error-note" class="pop-note pop-note-warn" role="status" hidden></p>
+      </section>
+
+      <!-- Popover 4: Press Reel Video Exporter -->
+      <section
+        id="export-popover"
+        popover="auto"
+        class="rail-popover rail-popover-wide"
+        data-anchor="export"
+        aria-label="Export video reel"
+      >
+        <div class="pop-header">
+          <h2 class="pop-title">Press Reel</h2>
+          <span id="export-codec-badge" class="ph-chip">0 KB uploaded</span>
+        </div>
+
+        <div class="segmented-grid">
+          <div class="segmented-group" role="group" aria-label="Reel aspect ratio">
+            <span class="pop-micro">Aspect</span>
+            <div class="segmented-row">
+              <button type="button" class="seg-btn" data-aspect="9:16" aria-pressed="true">9:16</button>
+              <button type="button" class="seg-btn" data-aspect="1:1" aria-pressed="false">1:1</button>
+            </div>
+          </div>
+          <div class="segmented-group" role="group" aria-label="Reel duration">
+            <span class="pop-micro">Duration</span>
+            <div class="segmented-row">
+              <button type="button" class="seg-btn" data-duration="5" aria-pressed="true">5s</button>
+              <button type="button" class="seg-btn" data-duration="15" aria-pressed="false">15s</button>
+            </div>
+          </div>
+        </div>
+
+        <button id="btn-press-reel" type="button" class="ph-btn ph-btn-primary">Press Reel</button>
+
+        <div id="export-status-wrap" class="export-status" hidden>
+          <div class="pop-subhead">
+            <span id="export-status-msg">Warming up hardware encoder...</span>
+            <span id="export-pct" class="ph-mono">0%</span>
+          </div>
+          <progress id="export-progress" class="pop-progress" max="1" value="0"></progress>
+        </div>
+
+        <details id="reel-preview-details" class="reel-details" open>
+          <summary class="reel-summary">
+            <span>Preview Deck</span>
+            <span class="reel-led-chip ph-mono">
+              <span class="hw-led led-deck" aria-hidden="true"></span>
+              <span>DECK</span>
+            </span>
+          </summary>
+
+          <div class="reel-deck">
+            <video id="reel-preview-video" class="reel-video" controls loop playsinline></video>
+            <div class="reel-leds" aria-label="Video playback state indicators">
+              <span class="reel-led-chip ph-mono">
+                <span class="hw-led led-play" aria-hidden="true"></span>
+                <span>PLAY</span>
+              </span>
+              <span class="reel-led-chip ph-mono">
+                <span class="hw-led led-pause" aria-hidden="true"></span>
+                <span>PAUSE</span>
+              </span>
+              <span class="reel-led-chip ph-mono">
+                <span class="hw-led led-mute" aria-hidden="true"></span>
+                <span>MUTE</span>
+              </span>
+              <span class="reel-led-chip ph-mono">
+                <span class="hw-led led-seek" aria-hidden="true"></span>
+                <span>SEEK</span>
+              </span>
+            </div>
+            <div class="reel-foot">
+              <span id="reel-meta" class="ph-mono pop-micro">Press a reel to preview locally</span>
+              <a id="btn-download-reel" class="ph-btn ph-btn-sm" hidden download="phonorium-reel.mp4">
+                Download
+              </a>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- Popover 5: Save & Share -->
+      <section
+        id="share-popover"
+        popover="auto"
+        class="rail-popover"
+        data-anchor="share"
+        aria-label="Save and share cassette patch"
+      >
+        <div class="pop-header">
+          <h2 class="pop-title">Save &amp; Share</h2>
+          <span id="share-storage-chip" class="ph-chip">OPFS</span>
+        </div>
+
+        <div class="btn-stack">
+          <button id="btn-save-opfs" type="button" class="ph-btn ph-btn-primary">
+            Save to OPFS Archive
+          </button>
+          <button id="btn-copy-link" type="button" class="ph-btn">
+            Copy Compressed #patch= Link
+          </button>
+          <button id="btn-download-patch" type="button" class="ph-btn">
+            Download .phonorium File
+          </button>
+        </div>
+
+        <p id="share-link-preview" class="pop-note ph-mono" hidden></p>
+
+        <hr class="pop-sep" />
+
+        <div class="pop-foot-meta">
+          <span class="pop-micro">Local-first storage · 0 KB uploaded</span>
+          <a href="/archive/" class="ph-btn ph-btn-ghost ph-btn-sm">Archive →</a>
+        </div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/pages/bench.ts"></script>
+  </body>
+</html>
